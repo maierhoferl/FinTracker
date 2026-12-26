@@ -125,7 +125,7 @@ export const TASKS = [
   [4, 'Verträge und Abos kündigen oder umschreiben', 'Miete, Strom, Telefon, Fahrzeuge, Versicherungen, Online-Konten.'],
   [4, 'Finanzen neu ordnen', 'Ohne Eile. Große Anlageentscheide erst nach unabhängiger Beratung.'],
 ];
-// Zugänge. Felder mit t: 'secret' werden verdeckt gezeigt, nie gedruckt und nie protokolliert.
+// Zugänge. Felder mit t: 'secret' werden verdeckt gezeigt, nie in der Notfallmappe gedruckt und nie protokolliert.
 export const LOGIN_KINDS = { bank: 'Banken und Broker', email: 'E-Mail', behoerde: 'Behörden und Steuern', vorsorge: 'Pensionen und Versicherungen', geraet: 'Geräte und Telefon', haushalt: 'Haushalt und Verträge', andere: 'Anderes' };
 export const LOGIN = [
   { k: 'name', l: 'Bezeichnung', req: true }, { k: 'kind', l: 'Bereich', t: 'sel', o: opt(LOGIN_KINDS) },

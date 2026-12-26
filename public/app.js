@@ -352,7 +352,7 @@ const PAGES = {
     if (!dc.accounts.length) gaps.push('Kein Konto, auf das die Familie sofort zugreifen kann.');
     const access = Object.fromEntries(ACCESS);
     const rent = i => { if (i.type !== 'pension' || C.pensionKind(i) !== 'annuity') return null; const p = C.pension(db, i); return `${money(p.annual, i.ccy)}<small>Rente pro Jahr${p.start ? ' ab ' + day(p.start) : ''}</small>`; };
-    return `<div class="head row spread"><div><h1>Notfallmappe</h1><p class="muted">Falls ${esc(personName(main))} sich nicht mehr um die Finanzen kümmern kann. Stand ${day(today())}.</p></div><button class="primary noprint" data-act="print">Mappe drucken</button></div>
+    return `<div class="head row spread"><div><h1>Notfallmappe</h1><p class="muted">Falls ${esc(personName(main))} sich nicht mehr um die Finanzen kümmern kann. Stand ${day(today())}.</p></div><div class="row noprint"><button data-act="guide">Anleitung zum Einloggen</button><button class="primary" data-act="print">Mappe drucken</button></div></div>
     ${gaps.length ? `<section class="panel noprint"><h2>Noch zu ergänzen</h2>${gaps.map(g => `<p>${esc(g)}</p>`).join('')}</section>` : ''}
     ${e.info.letter ? `<section class="panel"><h2>Persönliche Nachricht</h2><p style="white-space:pre-wrap">${esc(e.info.letter)}</p></section>` : ''}
     <section class="panel"><div class="row spread"><h2>Was ist zu tun?</h2><button class="noprint" data-act="task">Schritt hinzufügen</button></div><p class="muted">Allgemeine Hinweise für Genf und Österreich, Stand Dezember 2026. Ersetzt keine Rechtsberatung, Fristen mit dem Notar prüfen.</p>
@@ -437,7 +437,35 @@ async function restoreFile() {
   }, { saveLabel: 'Einspielen' });
 }
 
+/* ---------- Anleitung zum Einloggen: eine gedruckte Seite ---------- */
+const GUIDE = [
+  { k: 'device', l: 'Welcher Computer?', req: true, h: 'So beschreiben, dass ihn jeder findet, zum Beispiel: silbernes MacBook im Arbeitszimmer.' },
+  { k: 'os', l: 'System', t: 'sel', o: [['mac', 'Mac'], ['win', 'Windows']] },
+  { k: 'folder', l: 'Wo liegt der Ordner FinTracker?', req: true, h: 'Zum Beispiel: auf dem Schreibtisch.' },
+  { k: 'pin', l: 'Anmeldung am Computer (Passwort / PIN)', t: 'secret', h: 'Leer lassen: Auf dem Blatt bleibt ein Kasten zum Ausfüllen von Hand.' },
+  { k: 'pw', l: 'FinTracker-Passwort', t: 'secret', h: 'Wird vor dem Drucken geprüft. Leer lassen: Kasten zum Ausfüllen von Hand.' },
+];
+function guideHTML({ device, os, folder, pin, pw }) {
+  const secret = v => v ? `<div class="code">${esc(v)}</div>` : '<div class="code blank"></div>', file = os === 'win' ? 'start.bat' : 'start.command';
+  return `<h1>So öffnest du FinTracker</h1><p>Hier stehen alle Finanzen, Zugänge und die Schritte für den Notfall. Stand ${day(today())}.</p>
+  <ol><li><h2>Computer einschalten</h2><p><strong>${esc(device)}</strong></p><p>Passwort / PIN des Computers:</p>${secret(pin)}</li>
+  <li><h2>FinTracker starten</h2><p>Ordner <strong>FinTracker</strong> öffnen. Er liegt hier: <strong>${esc(folder)}</strong></p><p>Darin <strong>${file}</strong> doppelklicken. Es öffnen sich ein Textfenster und danach FinTracker. Das Textfenster offen lassen.</p><p>Erscheint FinTracker nicht: im Browser <strong>localhost:4747</strong> eingeben.</p></li>
+  <li><h2>Passwort eingeben</h2><p>FinTracker-Passwort, Groß- und Kleinschreibung beachten:</p>${secret(pw)}<p>Dann auf <strong>Entsperren</strong> klicken.</p></li>
+  <li><h2>Links „Notfall“ wählen</h2><p>Dort steht, was zu tun ist. Zugangsdaten stehen unter <strong>Passwörter</strong>.</p></li></ol>
+  <p class="foot">Dieses Blatt sicher verwahren, zum Beispiel im Safe. Ohne das FinTracker-Passwort lassen sich die Daten nicht wiederherstellen.</p>`;
+}
+function printSheet(html) {
+  $('#sheet')?.remove();
+  const el = document.createElement('div'); el.id = 'sheet'; el.innerHTML = html; document.body.append(el);
+  addEventListener('afterprint', () => el.remove(), { once: true }); // Passwörter nicht im Dokument lassen
+  setTimeout(() => print()); // erst nach dem Schließen des Formulars
+}
+
 const ACT = {
+  guide: () => openForm('Anleitung zum Einloggen', GUIDE, { os: /Win/.test(navigator.userAgent) ? 'win' : 'mac', ...db.emergency.guide }, async ({ pin, pw, ...rest }) => {
+    if (pw) try { await unseal(pw, (await api('vault')).body); } catch { return 'Das FinTracker-Passwort ist falsch.'; }
+    db.emergency.guide = rest; save(); printSheet(guideHTML({ ...rest, pin, pw }));
+  }, { saveLabel: 'Drucken', intro: '<p class="muted">Druckt eine Seite. Passwörter kommen nur auf das Papier und werden hier nicht gespeichert. Wer das Blatt hat, kommt an alle Daten: nicht als PDF ablegen und sicher verwahren.</p>' }),
   refresh: () => refresh(), quick: quickUpdate, print: () => print(), reload: () => { dirty = 0; location.reload(); }, retry: () => save(), cancel: cancelForm,
   lock: async () => { await queue; if (!dirty || confirm('Es gibt nicht gespeicherte Änderungen. Trotzdem sperren?')) { dirty = 0; location.reload(); } },
   add() { form = null; dlg.innerHTML = `<form><h2>Was möchtest du hinzufügen?</h2>${picker()}<div class="actions"><button type="button" data-act="cancel">Abbrechen</button></div></form>`; if (!dlg.open) dlg.showModal(); },

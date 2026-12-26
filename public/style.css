@@ -70,7 +70,7 @@ input:not([type=checkbox]), select, textarea { font: inherit; width: 100%; paddi
 .pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .6rem; margin: 1rem 0; } .pick button { text-align: left; padding: .8rem 1rem; }
 .lock { min-height: 100vh; display: grid; place-items: center; background: var(--nav); padding: 1rem; } .lock .panel { width: min(430px, 100%); padding: 2rem; margin: 0; } .lock .f { margin: 1rem 0; }
 #toast { position: fixed; bottom: 1.2rem; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: .65rem 1.1rem; border-radius: 6px; max-width: 90vw; z-index: 20; } #toast:empty { display: none; }
-.print { display: none; }
+.print, #sheet { display: none; }
 
 @media (max-width: 800px) {
   .shell { display: block; } nav { position: static; height: auto; flex-direction: row; flex-wrap: wrap; padding: .7rem; } nav .brand { width: 100%; padding-bottom: .3rem; } nav .push { margin: 0; } main { padding-top: 1.2rem; }
@@ -80,4 +80,6 @@ input:not([type=checkbox]), select, textarea { font: inherit; width: 100%; paddi
   :root { color-scheme: light; --bg: #fff; --panel: #fff; --ink: #000; --muted: #444; --line: #bbb; --accent: #000; --warn-bg: #fff; --warn-ink: #000; --good: #000; --bad: #000; }
   @page { margin: 16mm; } body { font-size: 10.5pt; } nav, .noprint, #toast, dialog { display: none !important; } .print { display: block; } .shell { display: block; } main { padding: 0; max-width: none; }
   .panel { padding: 0; margin: 0 0 9mm; } .cols { display: block; } h2, h3 { break-after: avoid; } h2 { border-bottom: 1.5pt solid #000; } .cols > .panel { margin-bottom: 9mm; break-inside: avoid; } tfoot { display: table-row-group; } td small { color: #444; } tr, .task, .note { break-inside: avoid; } a { text-decoration: none; } .scroll { overflow: visible; }
+  body:has(#sheet) #app { display: none; } #sheet { display: block; font-size: 13pt; } #sheet h1 { font-size: 24pt; } #sheet h2 { border: 0; font-size: 15pt; margin: 0; } #sheet p { margin: 1.5mm 0; overflow-wrap: anywhere; }
+  #sheet ol { padding-left: 9mm; } #sheet li { margin: 6mm 0; break-inside: avoid; } #sheet li::marker { font-size: 15pt; font-weight: 700; } #sheet .code { font: 700 16pt ui-monospace, Menlo, Consolas, monospace; border: 1pt solid #000; padding: 3mm; margin: 2mm 0; overflow-wrap: anywhere; white-space: pre-wrap; } #sheet .blank { height: 14mm; } #sheet .foot { border-top: 1pt solid #000; padding-top: 3mm; }
 }

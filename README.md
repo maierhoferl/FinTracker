@@ -22,6 +22,8 @@ Der ganze Ordner lässt sich auf einen USB-Stick kopieren. Kopien gleichen sich 
 
 Ohne Passwort lassen sich die Daten nicht wiederherstellen.
 
+Eine Seite dazu druckt „Notfall“ → „Anleitung zum Einloggen“ (Computer, Ordner, Passwort). Passwörter kommen nur auf das Papier und werden dabei nicht gespeichert.
+
 ## Sicherung
 
 - Der erste Stand jedes Tages mit Änderungen bleibt in `data/backups/` (90 Stück). Auch diese Dateien lassen sich einspielen.
