@@ -14,7 +14,7 @@ const family = [
   { sec: 'Für die Familie' },
   { k: 'contact', l: 'Ansprechperson, Telefon, E-Mail' },
   { k: 'docs', l: 'Wo liegen die Unterlagen?' },
-  { k: 'note', l: 'Was ist im Ernstfall zu tun?', t: 'area', h: 'Erscheint in der Notfallmappe. Keine Passwörter eintragen.' },
+  { k: 'note', l: 'Was ist im Ernstfall zu tun?', t: 'area', h: 'Erscheint in der Notfallmappe. Passwörter gehören in den Bereich „Passwörter“.' },
 ];
 
 export const PRESETS = {
@@ -124,6 +124,15 @@ export const TASKS = [
   [4, 'Steuererklärungen abgeben', 'Steuererklärung bis zum Todestag und danach für die Hinterbliebenen.'],
   [4, 'Verträge und Abos kündigen oder umschreiben', 'Miete, Strom, Telefon, Fahrzeuge, Versicherungen, Online-Konten.'],
   [4, 'Finanzen neu ordnen', 'Ohne Eile. Große Anlageentscheide erst nach unabhängiger Beratung.'],
+];
+// Zugänge. Felder mit t: 'secret' werden verdeckt gezeigt, nie gedruckt und nie protokolliert.
+export const LOGIN_KINDS = { bank: 'Banken und Broker', email: 'E-Mail', behoerde: 'Behörden und Steuern', vorsorge: 'Pensionen und Versicherungen', geraet: 'Geräte und Telefon', haushalt: 'Haushalt und Verträge', andere: 'Anderes' };
+export const LOGIN = [
+  { k: 'name', l: 'Bezeichnung', req: true }, { k: 'kind', l: 'Bereich', t: 'sel', o: opt(LOGIN_KINDS) },
+  { k: 'url', l: 'Internetadresse' }, { k: 'user', l: 'Benutzername / E-Mail / Kundennummer' },
+  { k: 'secret', l: 'Passwort / PIN', t: 'secret' }, owner,
+  { k: 'codes', l: 'Zweiter Faktor und Wiederherstellungscodes', t: 'secret', area: true, h: 'Auch notieren, welches Telefon oder Gerät den Code erhält.' },
+  { k: 'address', l: 'Postadresse / Telefon des Anbieters', t: 'area' }, { k: 'note', l: 'Hinweis für die Familie', t: 'area', h: 'Erscheint in der gedruckten Notfallmappe. Keine Passwörter eintragen.' },
 ];
 export const INFO = [
   ['letter', 'Persönliche Nachricht an die Familie'], ['will', 'Testament / Erbvertrag: Ort und Datum'], ['mandate', 'Vorsorgeauftrag und Vollmachten: Ort'],

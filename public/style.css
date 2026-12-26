@@ -63,6 +63,7 @@ dialog form { padding: 1.5rem 1.5rem 0; } .fields { display: grid; grid-template
 .fields h3 { margin: .6rem 0 0; } label.f { display: block; } label.f > span { display: block; font-size: .9rem; font-weight: 500; margin-bottom: .2rem; } label.f small { display: block; margin-top: .2rem; }
 input:not([type=checkbox]), select, textarea { font: inherit; width: 100%; padding: .5rem .6rem; border: 1px solid #8b9bab; border-radius: 6px; background: var(--panel); color: var(--ink); } textarea { min-height: 5.5rem; resize: vertical; } select.inline { width: auto; max-width: min(100%, 340px); }
 .row { min-width: 0; } .row > label { max-width: 100%; min-width: 0; }
+.masked { -webkit-text-security: disc; } .secret { overflow-wrap: anywhere; white-space: pre-wrap; } .note > div { flex: 1 1 300px; min-width: 0; }
 .log { max-height: 420px; overflow-y: auto; }
 .actions { position: sticky; bottom: 0; background: var(--panel); padding: .9rem 0 1.2rem; display: flex; justify-content: flex-end; gap: .6rem; } .err { color: var(--bad); font-weight: 500; }
 .hits button { display: block; width: 100%; text-align: left; margin-top: .3rem; }

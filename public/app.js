@@ -1,6 +1,6 @@
 import * as C from './calc.js';
 import { newKey, seal, open as unseal } from './crypto.js';
-import { TYPES, DEFAULTS, CLASSES, PRESETS, PHASES, TASKS, INFO, CCY, ACCESS } from './schema.js';
+import { TYPES, DEFAULTS, CLASSES, PRESETS, PHASES, TASKS, INFO, CCY, ACCESS, LOGIN, LOGIN_KINDS } from './schema.js';
 import { chart } from './charts.js';
 
 const $ = s => document.querySelector(s);
@@ -90,13 +90,17 @@ function fieldHTML(f, o) {
     case 'num': i = `<input type="number" step="any" inputmode="decimal" ${a} value="${esc(v)}">`; break;
     case 'date': i = `<input type="date" max="2200-12-31" ${a} value="${esc(v)}">`; break;
     case 'pw': i = `<input type="password" ${a} autocomplete="${f.auto || 'new-password'}">`; break;
+    case 'secret': { // Maskierung per CSS statt type=password, damit der Browser nichts in seinem eigenen Passwortspeicher ablegt
+      const s = `${a} class="masked" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false"`;
+      i = f.area ? `<textarea ${s}>${esc(v)}</textarea>` : `<input type="text" ${s} value="${esc(v)}">`; break;
+    }
     case 'area': i = `<textarea ${a}>${esc(v)}</textarea>`; break;
     case 'sel': i = `<select ${a}>${options(f.o)}</select>`; break;
     case 'person': i = `<select ${a}>${options([...db.persons.map(p => [p.id, p.name]), ['all', 'Gemeinsam']])}</select>`; break;
     case 'ref': i = `<select ${a}>${options([['', 'Keine Zuordnung'], ...db.items.filter(x => x.type === (f.k === 'depot' ? 'depot' : 'immobilie')).map(x => [x.id, x.name])])}</select>`; break;
     default: i = `<input type="text" ${a} value="${esc(v)}">`;
   }
-  return `<div class="${f.t === 'area' || f.search ? 'wide' : ''}"><label class="f"><span>${esc(f.l)}</span>${i}${f.h ? `<small>${esc(f.h)}</small>` : ''}</label>${f.search ? '<button type="button" data-act="search" style="margin-top:.5rem">Wertpapier suchen</button><div class="hits" id="hits"></div>' : ''}</div>`;
+  return `<div class="${f.t === 'area' || f.area || f.search ? 'wide' : ''}"><label class="f"><span>${esc(f.l)}</span>${i}${f.h ? `<small>${esc(f.h)}</small>` : ''}</label>${f.t === 'secret' ? `<button type="button" class="link" data-act="unmask" data-k="${f.k}">Anzeigen</button>` : ''}${f.search ? '<button type="button" data-act="search" style="margin-top:.5rem">Wertpapier suchen</button><div class="hits" id="hits"></div>' : ''}</div>`;
 }
 let form; // { title, fields, draft, onSave, touched }
 function openForm(title, fields, obj, onSave, { saveLabel = 'Speichern', intro = '' } = {}) {
@@ -116,7 +120,7 @@ function drawForm() {
 function readForm() {
   for (const f of form.fields) {
     const el = f.k && dlg.querySelector(`[name="${f.k}"]`); if (!el) continue;
-    form.draft[f.k] = f.t === 'num' ? (el.value === '' ? null : Number(el.value)) : f.t === 'pw' ? el.value : el.value.trim();
+    form.draft[f.k] = f.t === 'num' ? (el.value === '' ? null : Number(el.value)) : f.t === 'pw' || f.t === 'secret' ? el.value : el.value.trim();
   }
   return form.draft;
 }
@@ -327,12 +331,23 @@ const PAGES = {
     <section class="panel"><h2>Änderungsprotokoll</h2><div class="log" tabindex="0">${logs.map(l => `<div class="note"><small>${day(l.d)}</small><p><strong>${esc(l.name)}</strong></p><p>${esc(l.text)}</p></div>`).join('') || '<p class="muted">Keine Änderungen im Zeitraum.</p>'}</div></section></div>`;
   },
 
+  passwoerter() {
+    const secret = (l, k) => l[k] ? `<div class="secret noprint"><span data-secret="${l.id}-${k}">••••••••</span><button class="link" data-act="reveal" data-id="${l.id}" data-k="${k}">Anzeigen</button><button class="link" data-act="copy" data-id="${l.id}" data-k="${k}">Kopieren</button></div>` : '';
+    return `<div class="head row spread"><h1>Passwörter und Zugänge</h1><button class="primary" data-act="login">Zugang hinzufügen</button></div>
+    ${db.logins.length ? '' : '<section class="panel"><h2>Noch keine Zugänge</h2><p>Mit dem E-Mail-Konto beginnen: Darüber lassen sich die meisten anderen Passwörter zurücksetzen. Danach Banken und Telefon-PIN ergänzen.</p></section>'}
+    ${Object.entries(LOGIN_KINDS).map(([k, t]) => { const ls = db.logins.filter(l => l.kind === k); return ls.length ? `<section class="panel"><h2>${t}</h2>${ls.map(l => `<div class="note row spread"><div><strong>${esc(l.name)}</strong> <small>${esc(personName(l.owner))}</small>
+      <dl>${[['Internetadresse', webLink(l.url)], ['Benutzername', esc(l.user) + (l.user ? ` <button class="link noprint" data-act="copy" data-id="${l.id}" data-k="user">Kopieren</button>` : '')], ['Passwort / PIN', secret(l, 'secret')], ['Zweiter Faktor', secret(l, 'codes')], ['Adresse', esc(l.address)], ['Hinweis', esc(l.note)]].filter(x => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
+      <span class="noprint"><button class="link" data-act="login" data-id="${l.id}">Ändern</button><button class="link" data-act="dellogin" data-id="${l.id}">Löschen</button></span></div>`).join('')}</section>` : ''; }).join('')}
+    <p class="muted">Verschlüsselt im selben Tresor wie die Finanzdaten. Die gedruckte Notfallmappe nennt nur Anbieter und Benutzernamen, nie Passwörter.</p>`;
+  },
+
   notfall() {
     const main = db.settings.mainPerson, dc = C.deathCase(db, main), open = live().filter(i => i.type !== 'einkommen' && i.type !== 'ausgabe'), e = db.emergency;
     const lump = dc.lump.reduce((s, l) => s + l.base, 0), gaps = [];
     if (!e.contacts.length) gaps.push('Kontakte fehlen, zum Beispiel Notar, Bank, Personalabteilung.');
     if (!e.info.will) gaps.push('Ort des Testaments fehlt.');
-    if (!e.info.passwords) gaps.push('Notfallzugang zum Passwort-Manager fehlt.');
+    if (!e.info.passwords && !db.logins.length) gaps.push('Zugänge fehlen: wichtige Konten unter „Passwörter“ erfassen.');
+    if (db.logins.length && !e.info.app) gaps.push('Ort des FinTracker-Passworts fehlt. Ohne es kommt die Familie nicht an die Zugänge.');
     const na = open.filter(i => i.type === 'konto' && !i.access); if (na.length) gaps.push(`Zugriff im Ernstfall offen bei: ${na.map(i => i.name).join(', ')}.`);
     if (!dc.accounts.length) gaps.push('Kein Konto, auf das die Familie sofort zugreifen kann.');
     const access = Object.fromEntries(ACCESS);
@@ -351,6 +366,7 @@ const PAGES = {
     <section class="panel"><h2>Fristen aus Verträgen</h2>${dueList(dueDates())}</section></div>
     <section class="panel"><div class="row spread"><h2>Kontakte</h2><button class="noprint" data-act="contact">Kontakt hinzufügen</button></div>${e.contacts.length ? `<div class="scroll"><table><tbody>${e.contacts.map(c => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.role)}</small></td><td>${esc(c.phone)}<small>${esc(c.email)}</small></td><td>${esc(c.note)}</td><td class="n noprint"><button class="link" data-act="contact" data-id="${c.id}">Ändern</button><button class="link" data-act="delcontact" data-id="${c.id}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Kontakte.</p>'}</section>
     <section class="panel"><div class="row spread"><h2>Wichtige Orte und Wünsche</h2><button class="noprint" data-act="info">Bearbeiten</button></div><dl>${INFO.filter(f => f.k !== 'letter').map(f => `<dt>${esc(f.l)}</dt><dd>${esc(e.info[f.k]) || '<span class="muted">Noch offen</span>'}</dd>`).join('')}</dl></section>
+    ${db.logins.length ? `<section class="panel"><h2>Wichtige Zugänge</h2><p class="muted">Passwörter stehen in FinTracker unter „Passwörter“.</p><div class="scroll"><table><tbody>${db.logins.map(l => `<tr><td style="width:36%"><strong>${esc(l.name)}</strong><small>${esc(personName(l.owner))}</small></td><td>${esc(l.user)}<small>${esc(l.url)}</small></td><td style="white-space:pre-wrap">${[l.address, l.note].filter(Boolean).map(esc).join('\n')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     <section class="panel"><h2>Alle Vermögenswerte und Verträge</h2>${Object.entries(TYPES).map(([t, T]) => { const l = open.filter(i => i.type === t); return l.length ? `<h3>${T.many}</h3><div class="scroll"><table><tbody>${l.map(i => { const x = C.value(db, i); return `<tr><td style="width:36%"><a href="#item/${i.id}">${esc(i.name)}</a><small>${[i.inst || item(i.depot)?.name, i.ref, personName(i.owner)].filter(Boolean).map(esc).join('<br>')}</small></td>
       <td>${[i.access && access[i.access], i.place && `Ort: ${i.place}`, i.contact && `Kontakt: ${i.contact}`, i.docs && `Unterlagen: ${i.docs}`, i.beneficiary && `Begünstigt: ${i.beneficiary}`, i.deathSum && `Im Todesfall: ${money(i.deathSum, i.ccy)}`, i.survivor && `Partnerrente pro Jahr: ${money(i.survivor, i.ccy)}`, i.note].filter(Boolean).map(s => `<div style="white-space:pre-wrap">${esc(s)}</div>`).join('')}</td><td class="n">${rent(i) ?? (x && x.v ? money(x.v, x.c) : '')}</td></tr>`; }).join('')}</tbody></table></div>` : ''; }).join('') || '<p class="muted">Noch nichts erfasst.</p>'}</section>`;
   },
@@ -361,9 +377,15 @@ const PAGES = {
     <section class="panel"><div class="row spread"><h2>Familie</h2><button data-act="person">Person hinzufügen</button></div><table><tbody>${db.persons.map(p => `<tr><td>${esc(p.name)}${p.id === s.mainPerson ? '<small>Kümmert sich um die Finanzen</small>' : ''}</td><td>${day(p.birth) || 'Geburtsdatum fehlt'}</td><td class="n"><button class="link" data-act="person" data-id="${p.id}">Ändern</button>${p.id === s.mainPerson ? '' : `<button class="link" data-act="delperson" data-id="${p.id}">Löschen</button>`}</td></tr>`).join('')}</tbody></table></section>
     <section class="panel"><div class="row spread"><h2>Berechnung</h2><button data-act="settings">Ändern</button></div><dl><dt>Basiswährung</dt><dd>${s.base}</dd><dt>Nettovermögen</dt><dd>${pensionNote()}</dd><dt>Barwert der Renten</dt><dd>${s.discount} % Abzinsung, bis Alter ${s.lifeAge}</dd><dt>Kurse beim Öffnen holen</dt><dd>${s.autoRefresh === 'ja' ? 'Ja' : 'Nein'}</dd><dt>Automatisch sperren</dt><dd>nach ${s.lockMin} Minuten</dd></dl></section>
     <section class="panel"><h2>Sicherung</h2><p>Die Daten liegen verschlüsselt im Ordner <code>data</code> von FinTracker. Eine Kopie auf einem USB-Stick schützt vor Geräteverlust.</p><div class="row"><button class="primary" data-act="backup">Verschlüsselte Sicherung herunterladen</button><button data-act="restore">Sicherung einspielen</button><button data-act="password">Passwort ändern</button><button data-act="plain">Unverschlüsselt exportieren</button></div></section>
-    <section class="panel"><h2>Was geht ins Internet?</h2><p>Nur Kursabfragen: Börsensymbole und Suchtext an Yahoo Finance, Metall an gold-api.com, Datum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen und Kommentare verlassen dieses Gerät nie.</p></section>`;
+    <section class="panel"><h2>Was geht ins Internet?</h2><p>Nur Kursabfragen: Börsensymbole und Suchtext an Yahoo Finance, Metall an gold-api.com, Datum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen, Kommentare und Passwörter verlassen dieses Gerät nie.</p></section>`;
   },
 };
+// Nur http(s) wird anklickbar, alles andere bleibt Text.
+function webLink(u) {
+  if (!u) return '';
+  try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^/]*:\d/.test(u) ? u : 'https://' + u); if (/^https?:$/.test(x.protocol)) return `<a href="${esc(x.href)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`; } catch { /* als Text zeigen */ }
+  return esc(u);
+}
 const picker = () => `<div class="pick">${Object.entries(TYPES).map(([t, T]) => `<button type="button" data-act="new" data-type="${t}">${T.one}</button>`).join('')}</div>`;
 const range = first => { const m = { '1M': 30, '3M': 91, '1J': 365, '3J': 1096 }[view.range], from = m && C.addDays(today(), -m); return [from && from > first ? from : first, today()]; };
 const inScope = items => view.scope === 'all' ? items : items.filter(i => i.id === view.scope || C.CLASS_OF[i.type] === view.scope);
@@ -377,7 +399,7 @@ function drawCharts() {
   chart(el, { dates, series: [{ name, color: color(CLASSES[view.scope] ? view.scope : C.CLASS_OF[item(view.scope)?.type] || 'konto'), v: sums(scoped) }], format: fmt, label: `Entwicklung ${name}` });
   if (view.scope === 'all') chart($('#stack'), { dates, stacked: true, format: fmt, label: 'Zusammensetzung nach Klasse', series: Object.entries(CLASSES).map(([k, l]) => ({ k, l, i: items.filter(i => C.CLASS_OF[i.type] === k) })).filter(s => s.i.length).map(s => ({ name: s.l, color: color(s.k), v: sums(s.i) })) });
 }
-const NAV = [['uebersicht', 'Übersicht'], ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen'], ['analyse', 'Analyse'], ['notfall', 'Notfall'], ['einstellungen', 'Einstellungen']];
+const NAV = [['uebersicht', 'Übersicht'], ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen'], ['analyse', 'Analyse'], ['passwoerter', 'Passwörter'], ['notfall', 'Notfall'], ['einstellungen', 'Einstellungen']];
 let shown;
 function render() {
   if (!db) return;
@@ -437,11 +459,16 @@ const ACT = {
     });
   },
   delhistory: b => { if (confirm(`Wert vom ${day(b.d)} löschen?`)) { const i = item(b.id); i.history = i.history.filter(h => h.d !== b.d); commit(); } },
+  login: b => upsert('Zugang', LOGIN, db.logins, b.id),
+  dellogin: b => { const l = db.logins.find(x => x.id === b.id); if (confirm(`Zugang „${l.name}“ samt Passwort löschen?`)) { db.logins = db.logins.filter(x => x !== l); commit(); } },
+  reveal: (b, btn) => { const el = $(`[data-secret="${b.id}-${b.k}"]`), show = btn.textContent === 'Anzeigen'; el.textContent = show ? db.logins.find(l => l.id === b.id)[b.k] : '••••••••'; btn.textContent = show ? 'Verbergen' : 'Anzeigen'; },
+  unmask: (b, btn) => { btn.textContent = dlg.querySelector(`[name="${b.k}"]`).classList.toggle('masked') ? 'Anzeigen' : 'Verbergen'; },
+  copy: async b => { await navigator.clipboard.writeText(db.logins.find(l => l.id === b.id)[b.k]); toast(b.k === 'user' ? 'Benutzername kopiert.' : 'Kopiert. Bleibt in der Zwischenablage, bis du etwas anderes kopierst.'); },
   range: b => { view.range = b.r; render(); },
   contact: b => upsert('Kontakt', CONTACT, db.emergency.contacts, b.id), task: b => upsert('Schritt', TASK, db.emergency.tasks, b.id, { phase: '1' }), person: b => upsert('Person', PERSON, db.persons, b.id),
   delcontact: b => { if (confirm('Kontakt löschen?')) { db.emergency.contacts = db.emergency.contacts.filter(c => c.id !== b.id); commit(); } },
   deltask: b => { if (confirm('Schritt löschen?')) { db.emergency.tasks = db.emergency.tasks.filter(c => c.id !== b.id); commit(); } },
-  delperson: b => { if (db.items.some(i => i.owner === b.id)) return toast('Dieser Person sind noch Anlagen zugeordnet. Zuerst den Inhaber dort ändern.'); if (confirm('Person löschen?')) { db.persons = db.persons.filter(c => c.id !== b.id); commit(); } },
+  delperson: b => { if ([...db.items, ...db.logins].some(i => i.owner === b.id)) return toast('Dieser Person sind noch Anlagen oder Zugänge zugeordnet. Zuerst den Inhaber dort ändern.'); if (confirm('Person löschen?')) { db.persons = db.persons.filter(c => c.id !== b.id); commit(); } },
   info: () => openForm('Wichtige Orte und Wünsche', INFO, db.emergency.info, d => { db.emergency.info = d; commit(); }, { intro: '<p class="muted">Nur Orte notieren, keine Passwörter: Die Mappe wird unverschlüsselt gedruckt.</p>' }),
   settings: () => {
     const yn = [['ja', 'Ja'], ['nein', 'Nein']], s = db.settings;
@@ -455,7 +482,7 @@ const ACT = {
   },
   backup: async () => { await queue; download(JSON.stringify((await api('vault')).body), `sicherung-${today()}.fintracker.json`); },
   restore: restoreFile,
-  plain: () => { if (confirm('Diese Datei enthält alle Finanzdaten lesbar, ohne Passwortschutz. Trotzdem exportieren?')) download(JSON.stringify(db, null, 2), `klartext-${today()}.fintracker.json`); },
+  plain: () => { if (confirm('Diese Datei enthält alle Finanzdaten und Passwörter lesbar, ohne Passwortschutz. Trotzdem exportieren?')) download(JSON.stringify(db, null, 2), `klartext-${today()}.fintracker.json`); },
   password: () => openForm('Passwort ändern', [{ k: 'old', l: 'Aktuelles Passwort', t: 'pw', auto: 'current-password', req: true }, ...PW2], {}, async d => {
     const e = checkPw(d); if (e) return e;
     await queue; try { await unseal(d.old, (await api('vault')).body); } catch { return 'Aktuelles Passwort ist falsch.'; }
@@ -495,12 +522,13 @@ for (const t of ['pointerdown', 'keydown', 'pointermove', 'wheel']) addEventList
 setInterval(() => { if (db && !dirty && Date.now() - lastActive > db.settings.lockMin * 60e3) location.reload(); }, 5000);
 
 function start(r) {
-  ({ db, k: key } = r); live().forEach(i => C.record(db, i)); render();
+  ({ db, k: key } = r); db.logins ??= []; // Tresore vor Einführung der Zugänge
+  live().forEach(i => C.record(db, i)); render();
   if (db.settings.autoRefresh === 'ja' && (!db.settings.lastRefresh || Date.now() - Date.parse(db.settings.lastRefresh) > 6 * 3600e3)) refresh(true);
 }
 function emptyDb(name, birth) {
   const id = uid();
-  return { v: 1, persons: [{ id, name, birth }], items: [], fx: {}, hpi: {}, metals: {}, log: [], errors: [],
+  return { v: 1, persons: [{ id, name, birth }], items: [], logins: [], fx: {}, hpi: {}, metals: {}, log: [], errors: [],
     settings: { base: 'CHF', mainPerson: id, countCapital: true, countAnnuity: false, discount: 1.5, lifeAge: 87, autoRefresh: 'ja', lockMin: 15 },
     emergency: { contacts: [], info: {}, tasks: TASKS.map(([phase, title, text]) => ({ id: uid(), phase: String(phase), title, text, done: false })) } };
 }
