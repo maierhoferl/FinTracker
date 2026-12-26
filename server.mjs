@@ -10,10 +10,11 @@ const PORT = Number(process.env.PORT || 4747);
 const DATA = process.env.FINTRACKER_DATA || path.join(ROOT, 'data');
 const VAULT = path.join(DATA, 'vault.json');
 const BACKUPS = path.join(DATA, 'backups');
+const FILES = path.join(DATA, 'files');
 const KEEP_BACKUPS = 90;
 const MAX_BODY = 50e6;
 
-fs.mkdirSync(BACKUPS, { recursive: true, mode: 0o700 });
+for (const d of [BACKUPS, FILES]) fs.mkdirSync(d, { recursive: true, mode: 0o700 });
 
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml' };
 const STATIC = new Map(fs.readdirSync(path.join(ROOT, 'public')).map(f => ['/' + f, path.join(ROOT, 'public', f)]));
@@ -23,7 +24,7 @@ const HEADERS = {
   'Cache-Control': 'no-store',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
-  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
+  'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-src blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
 
 class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
@@ -45,11 +46,19 @@ function writeVault(body, expectedRev) {
     fs.readdirSync(BACKUPS).filter(f => /^vault-\d{4}-\d\d-\d\d\.json$/.test(f)).sort().slice(0, -KEEP_BACKUPS)
       .forEach(f => fs.unlinkSync(path.join(BACKUPS, f)));
   }
-  const tmp = VAULT + '.tmp';
+  writeSafe(VAULT, body);
+  return revOf(Buffer.from(body));
+}
+function writeSafe(file, body) {
+  const tmp = file + '.tmp';
   const fd = fs.openSync(tmp, 'w', 0o600);
   fs.writeFileSync(fd, body); fs.fsyncSync(fd); fs.closeSync(fd);
-  fs.renameSync(tmp, VAULT);
-  return revOf(Buffer.from(body));
+  fs.renameSync(tmp, file);
+}
+/* ---------- Dokumente: im Browser verschlüsselt, hier nur Bytes unter einer UUID ---------- */
+function filePath(id) {
+  if (!/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(id ?? '')) throw new HttpError(400, 'Ungültige Kennung');
+  return path.join(FILES, id);
 }
 
 /* ---------- Öffentliche Kurse. Hinaus gehen nur Symbole, Suchtext und Datum. ---------- */
@@ -116,7 +125,7 @@ const MARKET = {
 async function readBody(req) {
   const chunks = []; let n = 0;
   for await (const c of req) { n += c.length; if (n > MAX_BODY) throw new HttpError(413, 'Zu groß'); chunks.push(c); }
-  return Buffer.concat(chunks).toString('utf8');
+  return Buffer.concat(chunks);
 }
 
 async function handle(req, res) {
@@ -133,7 +142,17 @@ async function handle(req, res) {
         const v = readVault();
         return v ? send(200, v, { 'Content-Type': 'application/json', 'X-Rev': revOf(v) }) : json(null, { 'X-Rev': 'none' });
       }
-      if (name === 'vault' && req.method === 'PUT') return json({ rev: writeVault(await readBody(req), req.headers['if-match']) });
+      if (name === 'vault' && req.method === 'PUT') return json({ rev: writeVault((await readBody(req)).toString('utf8'), req.headers['if-match']) });
+      if (name === 'file') {
+        const file = filePath(url.searchParams.get('id'));
+        if (req.method === 'PUT') {
+          const body = await readBody(req); if (!body.length) throw new HttpError(400, 'Leere Datei');
+          writeSafe(file, body); return json({ ok: true });
+        }
+        if (req.method === 'DELETE') { fs.rmSync(file, { force: true }); return json({ ok: true }); }
+        if (!fs.existsSync(file)) throw new HttpError(404, 'Dokument fehlt im Ordner data/files');
+        return send(200, fs.readFileSync(file), { 'Content-Type': 'application/octet-stream' });
+      }
       if (req.method === 'GET' && Object.hasOwn(MARKET, name)) return json(await MARKET[name](url.searchParams));
       throw new HttpError(404, 'Unbekannt');
     }

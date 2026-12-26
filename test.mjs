@@ -5,7 +5,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import * as C from './public/calc.js';
-import { newKey, seal, open } from './public/crypto.js';
+import { newKey, seal, open, sealFile, openFile, pack, unpack } from './public/crypto.js';
 
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
 const T = C.today();
@@ -47,6 +47,19 @@ const k = await newKey('korrektes passwort'), text = await seal(k, { geheim: 'K�
 assert.ok(!text.includes('Käse'));
 assert.equal((await open('korrektes passwort', JSON.parse(text))).db.geheim, 'Käse');
 await assert.rejects(open('falsch', JSON.parse(text)));
+// Dokumente und Sicherungsdatei
+const doc = new TextEncoder().encode('%PDF Reisepass'), sf = await sealFile(doc);
+assert.ok(!Buffer.from(sf.data).includes('Reisepass'));
+assert.deepEqual(new Uint8Array(await openFile(sf.key, sf.data)), doc);
+await assert.rejects(openFile((await sealFile(doc)).key, sf.data));
+const bad = sf.data.slice(); bad[20] ^= 1; await assert.rejects(openFile(sf.key, bad));
+const id = crypto.randomUUID(), vault = JSON.parse(text), bak = new Blob(pack(vault, [{ id, data: sf.data }, { id: 'zwei', data: doc }]));
+const un = await unpack(bak);
+assert.deepEqual(un.vault, vault); assert.deepEqual(un.files.map(f => f.id), [id, 'zwei']);
+assert.deepEqual(new Uint8Array(await un.files[0].blob.arrayBuffer()), sf.data); assert.equal(await un.files[1].blob.text(), '%PDF Reisepass');
+assert.deepEqual(await unpack(new Blob([text])), { vault, files: [] }); // Sicherungen ohne Dokumente
+await assert.rejects(unpack(bak.slice(0, bak.size - 1)), /unvollständig/);
+await assert.rejects(unpack(new Blob(['{}'])), /keine FinTracker-Sicherung/);
 // Server
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fintracker-'));
 process.env.PORT = '4799'; process.env.FINTRACKER_DATA = dir;
@@ -54,7 +67,7 @@ const { server, parseSnb } = await import('./server.mjs');
 assert.deepEqual(parseSnb('"Date";"D0";"D1";"D2";"Value"\r\n"2026-Q3";"EW";"RG0";"T";"350.5"\r\n"2026-Q4";"EW";"RG0";"T";""'), { '2026-Q3': 350.5 });
 if (!server.listening) await new Promise(r => server.once('listening', r));
 const req = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => {
-  const r = http.request({ host: '127.0.0.1', port: 4799, path: p, method, headers: { host: 'localhost:4799', 'x-fintracker': '1', ...headers } }, s => { let b = ''; s.on('data', c => b += c).on('end', () => ok({ status: s.statusCode, b, h: s.headers })); });
+  const r = http.request({ host: '127.0.0.1', port: 4799, path: p, method, headers: { host: 'localhost:4799', 'x-fintracker': '1', ...headers } }, s => { const c = []; s.on('data', x => c.push(x)).on('end', () => { const raw = Buffer.concat(c); ok({ status: s.statusCode, b: raw.toString(), raw, h: s.headers }); }); });
   r.on('error', no); r.end(body);
 });
 assert.equal((await req('/')).status, 200);
@@ -70,5 +83,15 @@ const g = await req('/api/vault'); assert.equal(g.b, text); assert.equal(g.h['x-
 assert.equal((await req('/api/vault', { method: 'PUT', headers: { 'if-match': g.h['x-rev'] }, body: await seal(k, {}) })).status, 200);
 assert.equal(fs.readdirSync(path.join(dir, 'backups')).length, 1);
 assert.equal(fs.statSync(path.join(dir, 'vault.json')).mode & 0o777, 0o600);
+// Dokumente: nur UUID als Name, Inhalt bleibt Byte für Byte gleich
+const f = '/api/file?id=' + id;
+assert.equal((await req(f)).status, 404);
+assert.equal((await req(f, { method: 'PUT', body: sf.data })).status, 200);
+assert.deepEqual(new Uint8Array((await req(f)).raw), sf.data);
+assert.equal(fs.statSync(path.join(dir, 'files', id)).mode & 0o777, 0o600);
+for (const x of ['../vault.json', '', id + '/..']) for (const method of ['GET', 'PUT', 'DELETE']) assert.equal((await req('/api/file?id=' + encodeURIComponent(x), { method, body: method === 'PUT' ? 'x' : undefined })).status, 400);
+assert.equal((await req(f, { method: 'PUT' })).status, 400);
+assert.equal((await req(f, { method: 'DELETE', headers: { 'x-fintracker': '' } })).status, 403);
+assert.equal((await req(f, { method: 'DELETE' })).status, 200); assert.equal((await req(f)).status, 404);
 server.close(); fs.rmSync(dir, { recursive: true });
 console.log('Alle Prüfungen bestanden.');

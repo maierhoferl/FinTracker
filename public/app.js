@@ -1,5 +1,5 @@
 import * as C from './calc.js';
-import { newKey, seal, open as unseal } from './crypto.js';
+import { newKey, seal, open as unseal, sealFile, openFile, pack, unpack } from './crypto.js';
 import { TYPES, DEFAULTS, CLASSES, PRESETS, PHASES, TASKS, INFO, CCY, ACCESS, LOGIN, LOGIN_KINDS } from './schema.js';
 import { chart } from './charts.js';
 
@@ -27,7 +27,7 @@ async function api(path, options = {}) {
   let r;
   try { r = await fetch('/api/' + path, { ...options, headers: { 'X-FinTracker': '1', ...options.headers } }); }
   catch { throw new Error('Der lokale Server antwortet nicht. Bitte start.command erneut öffnen.'); }
-  const body = await r.json();
+  const body = r.ok && options.raw ? await r.arrayBuffer() : await r.json();
   if (!r.ok) throw Object.assign(new Error(body.error), { status: r.status });
   return { body, rev: r.headers.get('X-Rev') };
 }
@@ -146,6 +146,28 @@ dlg.addEventListener('submit', async e => {
   catch (x) { err(x.message); }
   btn.disabled = false;
 });
+
+/* ---------- Dokumente ---------- */
+const MAX_FILE = 49e6; // knapp unter der Grenze des Servers
+// Nur diese Typen öffnet die App selbst. HTML oder SVG könnten Skripte enthalten und werden nur heruntergeladen.
+const VIEWABLE = ['application/pdf', 'image/png', 'image/jpeg', 'image/gif', 'image/webp'];
+const docsOf = id => db.docs.filter(d => d.item === id);
+const fileSize = n => n < 1e6 ? `${nf(Math.max(1, n / 1e3))} KB` : `${nf(n / 1e6, 1)} MB`;
+const loadDoc = async d => {
+  const { body } = await api('file?id=' + d.id, { raw: true });
+  try { return await openFile(d.key, body); } catch { throw new Error(`„${d.name}“ ist beschädigt und lässt sich nicht öffnen.`); }
+};
+function docTable(docs, withItem) {
+  return `<div class="scroll"><table><tbody>${docs.map(d => { const i = withItem && item(d.item); return `<tr><td>${VIEWABLE.includes(d.type) ? `<button class="link flush" data-act="viewdoc" data-id="${d.id}">${esc(d.name)}</button>` : esc(d.name)}<small>${esc([d.ext.slice(1).toUpperCase(), fileSize(d.size), day(d.d)].filter(Boolean).join(', '))}</small></td>
+    ${withItem ? `<td>${i ? `<a href="#item/${i.id}">${esc(i.name)}</a>` : ''}</td>` : ''}<td class="n"><button class="link" data-act="savedoc" data-id="${d.id}">Herunterladen</button><button class="link" data-act="editdoc" data-id="${d.id}">Ändern</button><button class="link" data-act="deldoc" data-id="${d.id}">Löschen</button></td></tr>`; }).join('')}</tbody></table></div>`;
+}
+// Erst den Tresor speichern, dann Dateien entfernen: sonst zeigt ein nicht gespeicherter Tresor auf fehlende Dateien.
+// ponytail: scheitert das Speichern, bleibt die verschlüsselte Datei ungenutzt liegen. Aufräumen nachrüsten, falls das Platz kostet.
+async function dropDocs(docs) {
+  db.docs = db.docs.filter(d => !docs.includes(d));
+  await save(); if (dirty) return;
+  for (const d of docs) await api('file?id=' + d.id, { method: 'DELETE' });
+}
 
 /* ---------- Anlagen bearbeiten ---------- */
 function log(it, text) { db.log.push({ d: new Date().toISOString(), id: it.id, name: it.name, text }); db.log = db.log.slice(-3000); }
@@ -294,6 +316,7 @@ const PAGES = {
     <div class="cols"><section class="panel"><h2>Details</h2><dl>${facts.join('')}${f.map(f => `<dt>${esc(f.l)}</dt><dd>${esc(display(f, it[f.k]))}</dd>`).join('')}</dl></section>
     <div><section class="panel"><div class="row spread"><h2>Kommentare</h2><button data-act="comment" data-id="${id}">Kommentar schreiben</button></div>
       ${it.comments.map((c, i) => `<div class="note"><small>${day(c.d)}</small><p>${esc(c.t)}</p><button class="link" data-act="delcomment" data-id="${id}" data-i="${i}">Löschen</button></div>`).reverse().join('') || '<p class="muted">Noch keine Kommentare.</p>'}</section>
+    <section class="panel"><div class="row spread"><h2>Dokumente</h2><button data-act="adddoc" data-id="${id}">Dokument hinzufügen</button></div>${docsOf(id).length ? docTable(docsOf(id)) : '<p class="muted">Noch keine Dokumente.</p>'}</section>
     ${x ? `<section class="panel"><div class="row spread"><h2>Wertverlauf</h2><button data-act="history" data-id="${id}">Früheren Wert eintragen</button></div><table><tbody>
       ${it.history.slice(-12).reverse().map(h => `<tr><td>${day(h.d)}</td><td class="n">${money(h.v, h.c)}</td><td class="n"><button class="link" data-act="delhistory" data-id="${id}" data-d="${h.d}" aria-label="Wert vom ${day(h.d)} löschen">Löschen</button></td></tr>`).join('')}</tbody></table></section>` : ''}</div></div>`;
   },
@@ -329,6 +352,13 @@ const PAGES = {
     <div class="cols"><section class="panel"><div class="row spread"><h2>Verteilung heute</h2><select class="inline" data-change="dim" aria-label="Verteilung nach">${Object.entries(dims).map(([k, [l]]) => `<option value="${k}" ${view.dim === k ? 'selected' : ''}>${l}</option>`).join('')}</select></div><p class="muted">Vermögenswerte vor Abzug der Schulden</p>
       ${al.map(([k, v]) => `<div class="hbar"><span>${esc(k)}</span><i style="width:${v / mx * 100}%"></i><span title="${money(v)}">${nf(v / tot * 100, 1)} %</span></div>`).join('')}</section>
     <section class="panel"><h2>Änderungsprotokoll</h2><div class="log" tabindex="0">${logs.map(l => `<div class="note"><small>${day(l.d)}</small><p><strong>${esc(l.name)}</strong></p><p>${esc(l.text)}</p></div>`).join('') || '<p class="muted">Keine Änderungen im Zeitraum.</p>'}</div></section></div>`;
+  },
+
+  dokumente() {
+    const docs = [...db.docs].sort((a, b) => a.name.localeCompare(b.name, 'de'));
+    return `<div class="head row spread"><h1>Dokumente</h1><button class="primary" data-act="adddoc">Dokument hinzufügen</button></div>
+    ${docs.length ? `<section class="panel">${docTable(docs, true)}</section>` : '<section class="panel"><h2>Noch keine Dokumente</h2><p>Zum Beispiel Testament, Ausweise oder Geburtsurkunden als PDF oder Foto ablegen. Verträge und Auszüge am besten direkt beim passenden Konto oder Vertrag hinzufügen, sie erscheinen auch hier.</p></section>'}
+    <p class="muted">Verschlüsselt im Ordner <code>data</code>, höchstens ${MAX_FILE / 1e6} MB pro Datei. Heruntergeladene Kopien sind nicht mehr verschlüsselt. Wichtige Originale trotzdem aufbewahren.</p>`;
   },
 
   passwoerter() {
@@ -367,6 +397,7 @@ const PAGES = {
     <section class="panel"><div class="row spread"><h2>Kontakte</h2><button class="noprint" data-act="contact">Kontakt hinzufügen</button></div>${e.contacts.length ? `<div class="scroll"><table><tbody>${e.contacts.map(c => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.role)}</small></td><td>${esc(c.phone)}<small>${esc(c.email)}</small></td><td>${esc(c.note)}</td><td class="n noprint"><button class="link" data-act="contact" data-id="${c.id}">Ändern</button><button class="link" data-act="delcontact" data-id="${c.id}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Kontakte.</p>'}</section>
     <section class="panel"><div class="row spread"><h2>Wichtige Orte und Wünsche</h2><button class="noprint" data-act="info">Bearbeiten</button></div><dl>${INFO.filter(f => f.k !== 'letter').map(f => `<dt>${esc(f.l)}</dt><dd>${esc(e.info[f.k]) || '<span class="muted">Noch offen</span>'}</dd>`).join('')}</dl></section>
     ${db.logins.length ? `<section class="panel"><h2>Wichtige Zugänge</h2><p class="muted">Passwörter stehen in FinTracker unter „Passwörter“.</p><div class="scroll"><table><tbody>${db.logins.map(l => `<tr><td style="width:36%"><strong>${esc(l.name)}</strong><small>${esc(personName(l.owner))}</small></td><td>${esc(l.user)}<small>${esc(l.url)}</small></td><td style="white-space:pre-wrap">${[l.address, l.note].filter(Boolean).map(esc).join('\n')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    ${db.docs.length ? `<section class="panel"><h2>Abgelegte Dokumente</h2><p class="muted">Lassen sich in FinTracker unter „Dokumente“ öffnen.</p><table><tbody>${db.docs.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(item(d.item)?.name)}</td></tr>`).join('')}</tbody></table></section>` : ''}
     <section class="panel"><h2>Alle Vermögenswerte und Verträge</h2>${Object.entries(TYPES).map(([t, T]) => { const l = open.filter(i => i.type === t); return l.length ? `<h3>${T.many}</h3><div class="scroll"><table><tbody>${l.map(i => { const x = C.value(db, i); return `<tr><td style="width:36%"><a href="#item/${i.id}">${esc(i.name)}</a><small>${[i.inst || item(i.depot)?.name, i.ref, personName(i.owner)].filter(Boolean).map(esc).join('<br>')}</small></td>
       <td>${[i.access && access[i.access], i.place && `Ort: ${i.place}`, i.contact && `Kontakt: ${i.contact}`, i.docs && `Unterlagen: ${i.docs}`, i.beneficiary && `Begünstigt: ${i.beneficiary}`, i.deathSum && `Im Todesfall: ${money(i.deathSum, i.ccy)}`, i.survivor && `Partnerrente pro Jahr: ${money(i.survivor, i.ccy)}`, i.note].filter(Boolean).map(s => `<div style="white-space:pre-wrap">${esc(s)}</div>`).join('')}</td><td class="n">${rent(i) ?? (x && x.v ? money(x.v, x.c) : '')}</td></tr>`; }).join('')}</tbody></table></div>` : ''; }).join('') || '<p class="muted">Noch nichts erfasst.</p>'}</section>`;
   },
@@ -376,8 +407,8 @@ const PAGES = {
     return `<div class="head"><h1>Einstellungen</h1></div>
     <section class="panel"><div class="row spread"><h2>Familie</h2><button data-act="person">Person hinzufügen</button></div><table><tbody>${db.persons.map(p => `<tr><td>${esc(p.name)}${p.id === s.mainPerson ? '<small>Kümmert sich um die Finanzen</small>' : ''}</td><td>${day(p.birth) || 'Geburtsdatum fehlt'}</td><td class="n"><button class="link" data-act="person" data-id="${p.id}">Ändern</button>${p.id === s.mainPerson ? '' : `<button class="link" data-act="delperson" data-id="${p.id}">Löschen</button>`}</td></tr>`).join('')}</tbody></table></section>
     <section class="panel"><div class="row spread"><h2>Berechnung</h2><button data-act="settings">Ändern</button></div><dl><dt>Basiswährung</dt><dd>${s.base}</dd><dt>Nettovermögen</dt><dd>${pensionNote()}</dd><dt>Barwert der Renten</dt><dd>${s.discount} % Abzinsung, bis Alter ${s.lifeAge}</dd><dt>Kurse beim Öffnen holen</dt><dd>${s.autoRefresh === 'ja' ? 'Ja' : 'Nein'}</dd><dt>Automatisch sperren</dt><dd>nach ${s.lockMin} Minuten</dd></dl></section>
-    <section class="panel"><h2>Sicherung</h2><p>Die Daten liegen verschlüsselt im Ordner <code>data</code> von FinTracker. Eine Kopie auf einem USB-Stick schützt vor Geräteverlust.</p><div class="row"><button class="primary" data-act="backup">Verschlüsselte Sicherung herunterladen</button><button data-act="restore">Sicherung einspielen</button><button data-act="password">Passwort ändern</button><button data-act="plain">Unverschlüsselt exportieren</button></div></section>
-    <section class="panel"><h2>Was geht ins Internet?</h2><p>Nur Kursabfragen: Börsensymbole und Suchtext an Yahoo Finance, Metall an gold-api.com, Datum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen, Kommentare und Passwörter verlassen dieses Gerät nie.</p></section>`;
+    <section class="panel"><h2>Sicherung</h2><p>Die Daten liegen verschlüsselt im Ordner <code>data</code> von FinTracker. Die Sicherung enthält auch alle Dokumente. Eine Kopie auf einem USB-Stick schützt vor Geräteverlust.</p><div class="row"><button class="primary" data-act="backup">Verschlüsselte Sicherung herunterladen</button><button data-act="restore">Sicherung einspielen</button><button data-act="password">Passwort ändern</button><button data-act="plain">Unverschlüsselt exportieren</button></div></section>
+    <section class="panel"><h2>Was geht ins Internet?</h2><p>Nur Kursabfragen: Börsensymbole und Suchtext an Yahoo Finance, Metall an gold-api.com, Datum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen, Kommentare, Dokumente und Passwörter verlassen dieses Gerät nie.</p></section>`;
   },
 };
 // Nur http(s) wird anklickbar, alles andere bleibt Text.
@@ -399,7 +430,7 @@ function drawCharts() {
   chart(el, { dates, series: [{ name, color: color(CLASSES[view.scope] ? view.scope : C.CLASS_OF[item(view.scope)?.type] || 'konto'), v: sums(scoped) }], format: fmt, label: `Entwicklung ${name}` });
   if (view.scope === 'all') chart($('#stack'), { dates, stacked: true, format: fmt, label: 'Zusammensetzung nach Klasse', series: Object.entries(CLASSES).map(([k, l]) => ({ k, l, i: items.filter(i => C.CLASS_OF[i.type] === k) })).filter(s => s.i.length).map(s => ({ name: s.l, color: color(s.k), v: sums(s.i) })) });
 }
-const NAV = [['uebersicht', 'Übersicht'], ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen'], ['analyse', 'Analyse'], ['passwoerter', 'Passwörter'], ['notfall', 'Notfall'], ['einstellungen', 'Einstellungen']];
+const NAV = [['uebersicht', 'Übersicht'], ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen'], ['analyse', 'Analyse'], ['dokumente', 'Dokumente'], ['passwoerter', 'Passwörter'], ['notfall', 'Notfall'], ['einstellungen', 'Einstellungen']];
 let shown;
 function render() {
   if (!db) return;
@@ -422,18 +453,18 @@ function upsert(title, fields, list, id, extra = {}) {
   const old = list.find(x => x.id === id);
   openForm(title, fields, old || extra, d => { old ? Object.assign(old, d) : list.push({ ...d, id: uid() }); if (list === db.persons) live().forEach(i => C.record(db, i)); commit(); });
 }
-function download(text, name) {
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'application/json' })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+function download(parts, name, type = 'application/json') {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(parts, { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-const pickFile = () => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = () => res(i.files[0]); i.click(); });
+const pickFiles = (accept, multiple) => new Promise(res => { const i = document.createElement('input'); i.type = 'file'; i.accept = accept; i.multiple = multiple; i.onchange = () => res([...i.files]); i.click(); });
 async function restoreFile() {
-  const file = await pickFile(); if (!file) return;
-  let vault; try { vault = JSON.parse(await file.text()); } catch { /* unten gemeldet */ }
-  if (!vault?.data || !vault.salt || !vault.iv || !(vault.iter > 0)) return toast('Das ist keine FinTracker-Sicherung.');
+  const [file] = await pickFiles('.json', false); if (!file) return;
+  const { vault, files } = await unpack(file);
   openForm('Sicherung einspielen', [{ k: 'pw', l: 'Passwort der Sicherung', t: 'pw', auto: 'current-password', req: true }], {}, async d => {
     let r; try { r = await unseal(d.pw, vault); } catch { return 'Passwort falsch oder Datei beschädigt.'; }
     if (db && !confirm('Die aktuellen Daten werden durch die Sicherung ersetzt. Fortfahren?')) return 'Nicht eingespielt.';
-    await queue; await put(JSON.stringify(vault)); start(r); toast('Sicherung eingespielt.');
+    await queue; for (const f of files) await api('file?id=' + encodeURIComponent(f.id), { method: 'PUT', body: f.blob });
+    await put(JSON.stringify(vault)); start(r); toast('Sicherung eingespielt.');
   }, { saveLabel: 'Einspielen' });
 }
 
@@ -451,7 +482,7 @@ function guideHTML({ device, os, folder, pin, pw }) {
   <ol><li><h2>Computer einschalten</h2><p><strong>${esc(device)}</strong></p><p>Passwort / PIN des Computers:</p>${secret(pin)}</li>
   <li><h2>FinTracker starten</h2><p>Ordner <strong>FinTracker</strong> öffnen. Er liegt hier: <strong>${esc(folder)}</strong></p><p>Darin <strong>${file}</strong> doppelklicken. Es öffnen sich ein Textfenster und danach FinTracker. Das Textfenster offen lassen.</p><p>Erscheint FinTracker nicht: im Browser <strong>localhost:4747</strong> eingeben.</p></li>
   <li><h2>Passwort eingeben</h2><p>FinTracker-Passwort, Groß- und Kleinschreibung beachten:</p>${secret(pw)}<p>Dann auf <strong>Entsperren</strong> klicken.</p></li>
-  <li><h2>Links „Notfall“ wählen</h2><p>Dort steht, was zu tun ist. Zugangsdaten stehen unter <strong>Passwörter</strong>.</p></li></ol>
+  <li><h2>Links „Notfall“ wählen</h2><p>Dort steht, was zu tun ist. Zugangsdaten stehen unter <strong>Passwörter</strong>, Unterlagen unter <strong>Dokumente</strong>.</p></li></ol>
   <p class="foot">Dieses Blatt sicher verwahren, zum Beispiel im Safe. Ohne das FinTracker-Passwort lassen sich die Daten nicht wiederherstellen.</p>`;
 }
 function printSheet(html) {
@@ -475,7 +506,7 @@ const ACT = {
     item(b.id).closed = d.closed; log(item(b.id), `Geschlossen per ${day(d.closed)}`); commit();
   }, { intro: '<p class="muted">Der bisherige Verlauf bleibt in der Analyse sichtbar.</p>' }),
   reopen: b => { const i = item(b.id); delete i.closed; log(i, 'Wieder geöffnet'); C.record(db, i); commit(); },
-  delete: b => { const i = item(b.id); if (!confirm(`„${i.name}“ samt Verlauf und Kommentaren endgültig löschen? Bei Verkauf besser „Verkauft / geschlossen“ wählen.`)) return; log(i, 'Gelöscht'); db.items = db.items.filter(x => x !== i); if (view.scope === i.id) view.scope = 'all'; save(); location.hash = '#vermoegen'; },
+  delete: b => { const i = item(b.id); if (!confirm(`„${i.name}“ samt Verlauf, Kommentaren und Dokumenten endgültig löschen? Bei Verkauf besser „Verkauft / geschlossen“ wählen.`)) return; log(i, 'Gelöscht'); db.items = db.items.filter(x => x !== i); if (view.scope === i.id) view.scope = 'all'; const done = dropDocs(docsOf(i.id)); location.hash = '#vermoegen'; return done; },
   comment: b => openForm('Kommentar', [{ k: 't', l: 'Kommentar', t: 'area' }], {}, d => { if (!d.t) return 'Bitte Text eingeben.'; item(b.id).comments.push({ d: new Date().toISOString(), t: d.t }); commit(); }),
   delcomment: b => { if (confirm('Kommentar löschen?')) { item(b.id).comments.splice(+b.i, 1); commit(); } },
   history: b => {
@@ -487,6 +518,30 @@ const ACT = {
     });
   },
   delhistory: b => { if (confirm(`Wert vom ${day(b.d)} löschen?`)) { const i = item(b.id); i.history = i.history.filter(h => h.d !== b.d); commit(); } },
+  adddoc: async b => {
+    const files = await pickFiles('', true), added = [];
+    try {
+      for (const f of files) {
+        if (!f.size) throw new Error(`„${f.name}“ ist leer.`);
+        if (f.size > MAX_FILE) throw new Error(`„${f.name}“ ist zu groß. Höchstens ${MAX_FILE / 1e6} MB pro Datei.`);
+        toast(`Verschlüssle „${f.name}“ …`);
+        const { key: k, data } = await sealFile(await f.arrayBuffer()), id = uid(), [, stem, ext = ''] = /^(.+?)(\.[^.]*)?$/s.exec(f.name);
+        await api('file?id=' + id, { method: 'PUT', body: data });
+        added.push({ id, item: b.id || '', name: stem, ext, type: f.type, size: f.size, d: new Date().toISOString(), key: k });
+      }
+    } finally { if (added.length) { db.docs.push(...added); commit(); await queue; } }
+    if (added.length && !dirty) toast(added.length > 1 ? `${added.length} Dokumente hinzugefügt.` : 'Dokument hinzugefügt.');
+  },
+  editdoc: b => upsert('Dokument', [{ k: 'name', l: 'Bezeichnung', req: true }, { k: 'item', l: 'Gehört zu', t: 'sel', o: [['', 'Keine Zuordnung'], ...db.items.map(i => [i.id, i.name])] }], db.docs, b.id),
+  deldoc: async b => { const d = db.docs.find(x => x.id === b.id); if (!confirm(`Dokument „${d.name}“ endgültig löschen? Auch ältere Tagessicherungen in data/backups können es dann nicht mehr öffnen.`)) return; const done = dropDocs([d]); render(); await done; },
+  savedoc: async b => { const d = db.docs.find(x => x.id === b.id); download([await loadDoc(d)], d.name + d.ext, 'application/octet-stream'); toast('Heruntergeladen. Diese Kopie ist nicht verschlüsselt.'); },
+  viewdoc: async b => {
+    const d = db.docs.find(x => x.id === b.id), url = URL.createObjectURL(new Blob([await loadDoc(d)], { type: d.type }));
+    form = null;
+    dlg.innerHTML = `<form class="viewer"><h2>${esc(d.name)}</h2>${d.type === 'application/pdf' ? `<iframe src="${url}" title="${esc(d.name)}"></iframe>` : `<img src="${url}" alt="${esc(d.name)}">`}<div class="actions"><button type="button" data-act="savedoc" data-id="${d.id}">Herunterladen</button><button type="button" class="primary" data-act="cancel">Schließen</button></div></form>`;
+    dlg.addEventListener('close', () => URL.revokeObjectURL(url), { once: true });
+    if (!dlg.open) dlg.showModal();
+  },
   login: b => upsert('Zugang', LOGIN, db.logins, b.id),
   dellogin: b => { const l = db.logins.find(x => x.id === b.id); if (confirm(`Zugang „${l.name}“ samt Passwort löschen?`)) { db.logins = db.logins.filter(x => x !== l); commit(); } },
   reveal: (b, btn) => { const el = $(`[data-secret="${b.id}-${b.k}"]`), show = btn.textContent === 'Anzeigen'; el.textContent = show ? db.logins.find(l => l.id === b.id)[b.k] : '••••••••'; btn.textContent = show ? 'Verbergen' : 'Anzeigen'; },
@@ -508,9 +563,16 @@ const ACT = {
         Object.assign(s, d, { countCapital: cap === 'ja', countAnnuity: ann === 'ja' }); live().forEach(i => C.record(db, i)); commit();
       });
   },
-  backup: async () => { await queue; download(JSON.stringify((await api('vault')).body), `sicherung-${today()}.fintracker.json`); },
+  backup: async () => {
+    await queue; const v = await api('vault');
+    if (v.rev !== rev) throw new Error('Daten wurden in einem anderen Fenster geändert. Bitte neu laden und dann sichern.');
+    const files = [], missing = [];
+    for (const d of db.docs) try { files.push({ id: d.id, data: (await api('file?id=' + d.id, { raw: true })).body }); } catch (e) { if (e.status !== 404) throw e; missing.push(d.name); }
+    download(pack(v.body, files), `sicherung-${today()}.fintracker.json`);
+    if (missing.length) alert(`Diese Dokumente fehlen im Ordner data/files und sind nicht in der Sicherung: ${missing.join(', ')}`);
+  },
   restore: restoreFile,
-  plain: () => { if (confirm('Diese Datei enthält alle Finanzdaten und Passwörter lesbar, ohne Passwortschutz. Trotzdem exportieren?')) download(JSON.stringify(db, null, 2), `klartext-${today()}.fintracker.json`); },
+  plain: () => { if (confirm('Diese Datei enthält alle Finanzdaten und Passwörter lesbar, ohne Passwortschutz. Dokumente sind nicht enthalten. Trotzdem exportieren?')) download([JSON.stringify(db, null, 2)], `klartext-${today()}.fintracker.json`); },
   password: () => openForm('Passwort ändern', [{ k: 'old', l: 'Aktuelles Passwort', t: 'pw', auto: 'current-password', req: true }, ...PW2], {}, async d => {
     const e = checkPw(d); if (e) return e;
     await queue; try { await unseal(d.old, (await api('vault')).body); } catch { return 'Aktuelles Passwort ist falsch.'; }
@@ -550,13 +612,13 @@ for (const t of ['pointerdown', 'keydown', 'pointermove', 'wheel']) addEventList
 setInterval(() => { if (db && !dirty && Date.now() - lastActive > db.settings.lockMin * 60e3) location.reload(); }, 5000);
 
 function start(r) {
-  ({ db, k: key } = r); db.logins ??= []; // Tresore vor Einführung der Zugänge
+  ({ db, k: key } = r); db.logins ??= []; db.docs ??= []; // ältere Tresore
   live().forEach(i => C.record(db, i)); render();
   if (db.settings.autoRefresh === 'ja' && (!db.settings.lastRefresh || Date.now() - Date.parse(db.settings.lastRefresh) > 6 * 3600e3)) refresh(true);
 }
 function emptyDb(name, birth) {
   const id = uid();
-  return { v: 1, persons: [{ id, name, birth }], items: [], logins: [], fx: {}, hpi: {}, metals: {}, log: [], errors: [],
+  return { v: 1, persons: [{ id, name, birth }], items: [], logins: [], docs: [], fx: {}, hpi: {}, metals: {}, log: [], errors: [],
     settings: { base: 'CHF', mainPerson: id, countCapital: true, countAnnuity: false, discount: 1.5, lifeAge: 87, autoRefresh: 'ja', lockMin: 15 },
     emergency: { contacts: [], info: {}, tasks: TASKS.map(([phase, title, text]) => ({ id: uid(), phase: String(phase), title, text, done: false })) } };
 }

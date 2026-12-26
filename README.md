@@ -17,15 +17,20 @@ Der ganze Ordner lässt sich auf einen USB-Stick kopieren. Kopien gleichen sich 
 ## Für Angehörige
 
 1. Zuerst die gedruckte Notfallmappe lesen. Sie enthält Schritte, Kontakte und alle Vermögenswerte.
-2. Für die App: `start.bat` (Windows) oder `start.command` (Mac) öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“.
+2. Für die App: `start.bat` (Windows) oder `start.command` (Mac) öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“, Unterlagen unter „Dokumente“.
 3. Anderes Gerät: Diesen Ordner kopieren, starten, „Sicherung einspielen“ wählen und die Sicherungsdatei öffnen.
 
 Ohne Passwort lassen sich die Daten nicht wiederherstellen.
 
 Eine Seite dazu druckt „Notfall“ → „Anleitung zum Einloggen“ (Computer, Ordner, Passwort). Passwörter kommen nur auf das Papier und werden dabei nicht gespeichert.
 
+## Dokumente
+
+PDFs, Bilder und andere Dateien (bis 49 MB) lassen sich unter „Dokumente“ oder direkt bei einem Konto oder Vertrag ablegen. Jede Datei liegt einzeln verschlüsselt in `data/files/`. PDFs und gängige Bilder öffnen sich in der App, alles andere per Download. Heruntergeladene Kopien sind nicht verschlüsselt.
+
 ## Sicherung
 
+- Die heruntergeladene Sicherung enthält alle Dokumente. Die Tagesstände in `data/backups/` enthalten nur die Angaben dazu, die Dateien selbst liegen in `data/files/`.
 - Der erste Stand jedes Tages mit Änderungen bleibt in `data/backups/` (90 Stück). Auch diese Dateien lassen sich einspielen.
 - Zusätzlich regelmäßig unter Einstellungen eine verschlüsselte Sicherung auf einen USB-Stick laden.
 
@@ -38,7 +43,7 @@ Eine Seite dazu druckt „Notfall“ → „Anleitung zum Einloggen“ (Computer
 | gold-api.com | Gold, Silber, Platin, Palladium | Metall |
 | SNB, Eurostat | Immobilienpreisindizes | Region, Objektart |
 
-Beträge, Stückzahlen, Namen, Kommentare und Passwörter werden nie gesendet. Fällt eine Quelle aus, bleibt der letzte Wert stehen.
+Beträge, Stückzahlen, Namen, Kommentare, Dokumente und Passwörter werden nie gesendet. Fällt eine Quelle aus, bleibt der letzte Wert stehen.
 
 ## Prüfen
 
