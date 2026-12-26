@@ -1,0 +1,74 @@
+// Prüft Rechenkern, Verschlüsselung und Server. Start: node test.mjs
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import * as C from './public/calc.js';
+import { newKey, seal, open } from './public/crypto.js';
+
+const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
+const T = C.today();
+const db = {
+  settings: { base: 'CHF', countCapital: true, countAnnuity: false, discount: 0, lifeAge: 85 }, persons: [{ id: 'a', birth: '1980-02-29' }], items: [],
+  fx: { '2026-01-01': { CHF: 1, EUR: 1, USD: 1.25 }, '2026-06-01': { CHF: 1, EUR: 1.1, USD: 1.25 } }, metals: { XAU: { usd: 3110.34768 } }, hpi: { 'GE-EW': { '2024-Q1': 100, '2026-Q3': 110 } },
+};
+// Währung
+near(C.conv(db, 110, 'EUR', 'CHF', '2026-07-01'), 100); near(C.conv(db, 100, 'EUR', 'CHF', '2025-01-01'), 100);
+assert.ok(Number.isNaN(C.conv(db, 1, 'XXX')));
+// Anlagen
+near(C.value(db, { type: 'wertpapier', qty: 10, price: 5, ccy: 'USD' }).v, 50);
+near(C.value(db, { type: 'wertpapier', kind: 'anleihe', qty: 10000, price: 98, ccy: 'CHF' }).v, 9800);
+near(C.value(db, { type: 'wertpapier', kind: 'option', qty: 10, price: 90, strike: 100, ccy: 'USD' }).v, 0);
+assert.ok(Number.isNaN(C.value(db, { type: 'wertpapier', qty: 1, price: null }).v));
+near(C.value(db, { type: 'wertgegenstand', valuation: 'metall', metal: 'XAU', fine: 10, qty: 2, premium: 5 }).v, 2100);
+near(C.value(db, { type: 'immobilie', value: 1e6, asof: '2024-02-10', region: 'GE', kind: 'wohnung', share: 50, ccy: 'CHF' }).v, 550000);
+near(C.debtBalance({ balance: 100000, amort: 10000, asof: '2024-01-01' }, '2026-01-01'), 80000, 20);
+// Vorsorge
+near(C.futureValue(1000, 100, 0, 5), 1500); near(C.futureValue(1000, 100, 10, 2), 1420); near(C.presentValue(100, 0, 2, 10), 173.55);
+assert.equal(C.pensionStart(db, { owner: 'a' }), '2045-03-01');
+near(C.pension(db, { model: 'at', credit: 14000, owner: 'a', start: '2020-01-01' }).monthly, 1000);
+near(C.pension(db, { model: 'at', credit: 0, contribBase: 50000, start: '2030-01-01' }, '2029-01-01').annual, 890, 1);
+near(C.pension(db, { model: 'bvg', capital: 100000, convRate: 5, start: '2020-01-01' }).annual, 5000);
+// Verlauf und Zerlegung
+const it = { type: 'wertpapier', history: [{ d: '2026-01-01', v: 100, c: 'EUR', q: 10 }, { d: '2026-06-01', v: 240, c: 'EUR', q: 20 }] };
+const ch = C.change(db, it, '2026-01-01', '2026-06-01');
+near(ch.flow, 120 / 1.1); near(ch.perf, 20 / 1.1); near(ch.fx, 100 / 1.1 - 100); near(ch.flow + ch.perf + ch.fx, ch.total);
+assert.equal(C.baseAt(db, { ...it, closed: '2026-06-01' }, '2026-06-01'), 0);
+assert.equal(C.baseAt(db, it, '2025-12-31'), 0);
+// Todesfall
+db.items = [
+  { id: 1, type: 'konto', owner: 'all', access: 'gemeinsam', balance: 12000, ccy: 'CHF' }, { id: 2, type: 'einkommen', owner: 'a', amount: 9000, perYear: 12, ccy: 'CHF' },
+  { id: 3, type: 'ausgabe', amount: 3000, perYear: 12, ccy: 'CHF' }, { id: 4, type: 'pension', owner: 'a', model: 'bvg', survivor: 24000, deathSum: 50000, ccy: 'CHF', start: '2050-01-01' }];
+const dc = C.deathCase(db, 'a', T);
+near(dc.monthly, -1000); near(dc.months, 12); near(dc.lump[0].base, 50000); near(C.cashflow(db).income, 108000);
+// Verschlüsselung
+const k = await newKey('korrektes passwort'), text = await seal(k, { geheim: 'Käse' });
+assert.ok(!text.includes('Käse'));
+assert.equal((await open('korrektes passwort', JSON.parse(text))).db.geheim, 'Käse');
+await assert.rejects(open('falsch', JSON.parse(text)));
+// Server
+const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fintracker-'));
+process.env.PORT = '4799'; process.env.FINTRACKER_DATA = dir;
+const { server, parseSnb } = await import('./server.mjs');
+assert.deepEqual(parseSnb('"Date";"D0";"D1";"D2";"Value"\r\n"2026-Q3";"EW";"RG0";"T";"350.5"\r\n"2026-Q4";"EW";"RG0";"T";""'), { '2026-Q3': 350.5 });
+if (!server.listening) await new Promise(r => server.once('listening', r));
+const req = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => {
+  const r = http.request({ host: '127.0.0.1', port: 4799, path: p, method, headers: { host: 'localhost:4799', 'x-fintracker': '1', ...headers } }, s => { let b = ''; s.on('data', c => b += c).on('end', () => ok({ status: s.statusCode, b, h: s.headers })); });
+  r.on('error', no); r.end(body);
+});
+assert.equal((await req('/')).status, 200);
+assert.equal((await req('/', { headers: { host: 'evil.example' } })).status, 403);
+assert.equal((await req('/api/vault', { headers: { 'x-fintracker': '' } })).status, 403);
+assert.equal((await req('/../server.mjs')).status, 404);
+assert.equal((await req('/api/quote?s=../x')).status, 400);
+assert.equal((await req('/api/vault', { method: 'PUT', headers: { 'if-match': 'none' }, body: '{}' })).status, 400);
+const p1 = await req('/api/vault', { method: 'PUT', headers: { 'if-match': 'none' }, body: text });
+assert.equal(p1.status, 200);
+assert.equal((await req('/api/vault', { method: 'PUT', headers: { 'if-match': 'none' }, body: text })).status, 409);
+const g = await req('/api/vault'); assert.equal(g.b, text); assert.equal(g.h['x-rev'], JSON.parse(p1.b).rev);
+assert.equal((await req('/api/vault', { method: 'PUT', headers: { 'if-match': g.h['x-rev'] }, body: await seal(k, {}) })).status, 200);
+assert.equal(fs.readdirSync(path.join(dir, 'backups')).length, 1);
+assert.equal(fs.statSync(path.join(dir, 'vault.json')).mode & 0o777, 0o600);
+server.close(); fs.rmSync(dir, { recursive: true });
+console.log('Alle Prüfungen bestanden.');
