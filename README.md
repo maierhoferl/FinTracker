@@ -4,13 +4,20 @@ Lokale Finanzübersicht für die Familie. Daten liegen verschlüsselt im Ordner 
 
 ## Starten
 
-`start.command` doppelklicken. Der Browser öffnet http://localhost:4747. Das Terminalfenster offen lassen, solange die App läuft.
-Voraussetzung: Node.js 22 oder neuer. Alternativ: `node server.mjs`.
+- **Windows:** `start.bat` doppelklicken.
+- **Mac:** `start.command` doppelklicken.
+
+Node.js liegt in `runtime/` bei, es muss nichts installiert werden. Ausnahme: Macs mit Intel-Chip brauchen Node.js 22 oder neuer von https://nodejs.org.
+
+Der Browser öffnet http://localhost:4747. Das Terminalfenster offen lassen, solange die App läuft. Alternativ: `node server.mjs`.
+
+Der ganze Ordner lässt sich auf einen USB-Stick kopieren. Kopien gleichen sich nicht ab: eine als Original festlegen.
+`runtime/` ist nicht in Git. Neu beschaffen von https://nodejs.org/dist/ (zuletzt v26.15.1): `win-x64/node.exe` als `runtime/node.exe`, `bin/node` aus `node-…-darwin-arm64.tar.gz` als `runtime/node-mac-arm64`.
 
 ## Für Angehörige
 
 1. Zuerst die gedruckte Notfallmappe lesen. Sie enthält Schritte, Kontakte und alle Vermögenswerte.
-2. Für die App: `start.command` öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“.
+2. Für die App: `start.bat` (Windows) oder `start.command` (Mac) öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“.
 3. Anderes Gerät: Diesen Ordner kopieren, starten, „Sicherung einspielen“ wählen und die Sicherungsdatei öffnen.
 
 Ohne Passwort lassen sich die Daten nicht wiederherstellen.

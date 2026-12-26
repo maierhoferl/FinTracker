@@ -1,3 +1,4 @@
 data/
 *.fintracker.json
 .DS_Store
+runtime/
