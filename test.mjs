@@ -67,6 +67,13 @@ assert.deepEqual(d1, { name: 'Haushalt', login: 'l1' }); assert.equal(ld.logins[
 const d2 = { ...C.loginDraft(ld.logins[0]), l_url: 'axa.ch/login' }; C.takeLogin(ld, d2, { id: 'l2' });
 assert.equal(ld.logins.length, 1); assert.equal(ld.logins[0].url, 'axa.ch/login'); assert.equal(ld.logins[0].name, 'AXA');
 const d3 = C.loginDraft(); assert.equal(d3.l_via, 'pm'); C.takeLogin(ld, d3, { id: 'l3' }); assert.equal(d3.login, ''); assert.equal(ld.logins.length, 1);
+// IBAN
+for (const x of ['CH9300762011623852957', 'iban: ch93 0076-2011.6238 5295 7', 'CH93\u00a00076 2011 6238 5295 7']) assert.deepEqual(C.iban(x), { text: 'CH93 0076 2011 6238 5295 7', error: '' });
+assert.equal(C.iban('AT611904300234573201').text, 'AT61 1904 3002 3457 3201'); assert.equal(C.iban('GB82WEST12345698765432').error, '');
+assert.equal(C.iban('AE070331234567890123456').text, 'AE07 0331 2345 6789 0123 456'); // Land ohne Längenangabe
+assert.match(C.iban('CH9300762011623852975').error, /Prüfziffer/); assert.match(C.iban('CH930076201162385295').error, /21 Zeichen, eingegeben sind 20/);
+assert.match(C.iban('CHO300762011623852957').error, /ungültige Zeichen/); assert.match(C.iban('HC9300762011623852957').error, /Prüfziffer/);
+for (const x of ['', '0240-12345678.01', 'DU1234567', 'Konto 12 bei der Bank']) assert.deepEqual(C.iban(x), { text: x, error: '' });
 // Server
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fintracker-'));
 process.env.PORT = '4799'; process.env.FINTRACKER_DATA = dir;

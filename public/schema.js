@@ -1,5 +1,5 @@
 // Felddefinitionen je Anlagetyp und Vorlagen für den Notfall.
-// Feld: { k: Schlüssel, l: Beschriftung, t: num|date|sel|area|person|ref|text, o: Auswahl, h: Hilfe, w: Sichtbarkeit, due: Termin }
+// Feld: { k: Schlüssel, l: Beschriftung, t: num|date|sel|area|person|ref|iban|text, o: Auswahl, h: Hilfe, w: Sichtbarkeit, due: Termin }
 export const CCY = ['CHF', 'EUR', 'USD', 'GBP', 'JPY', 'SEK', 'NOK', 'DKK', 'CAD', 'AUD', 'PLN', 'CZK', 'HUF', 'SGD', 'HKD'];
 const opt = o => Object.entries(o);
 const ccy = { k: 'ccy', l: 'Währung', t: 'sel', o: CCY.map(c => [c, c]) };
@@ -31,7 +31,7 @@ const capital = is('model', 'bvg', 'pg', '3a', 'bvk'), fund = is('model', 'bvg',
 export const TYPES = {
   konto: { one: 'Konto', many: 'Konten', f: [
     name, { k: 'kind', l: 'Art', t: 'sel', o: opt({ privat: 'Privat-/Girokonto', spar: 'Sparkonto', fest: 'Festgeld', krypto: 'Krypto-Guthaben', bar: 'Bargeld', andere: 'Anderes' }) },
-    { k: 'inst', l: 'Bank' }, { k: 'ref', l: 'IBAN / Kontonummer' }, owner, ccy, num('balance', 'Saldo'), num('rate', 'Zinssatz in %'),
+    { k: 'inst', l: 'Bank' }, { k: 'ref', l: 'IBAN / Kontonummer', t: 'iban' }, owner, ccy, num('balance', 'Saldo'), num('rate', 'Zinssatz in %'),
     date('due', 'Fälligkeit', 'Festgeld wird fällig', '', is('kind', 'fest')),
     { k: 'access', l: 'Zugriff im Ernstfall', t: 'sel', o: ACCESS }, ...family] },
   depot: { one: 'Depot', many: 'Depots und Wertpapiere', f: [

@@ -217,3 +217,18 @@ export function takeLogin(db, d, fresh) {
   if (l) Object.assign(l, v);
   d.login = l?.id || '';
 }
+
+/* ---------- IBAN ---------- */
+// ponytail: Längen nur für Europa. Andere Länder prüft allein die Prüfziffer; bei Bedarf hier ergänzen.
+const IBAN_LEN = { AD: 24, AL: 28, AT: 20, BA: 20, BE: 16, BG: 22, CH: 21, CY: 28, CZ: 24, DE: 22, DK: 18, EE: 20, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22, GI: 23, GL: 18, GR: 27, HR: 21, HU: 28, IE: 22, IS: 26, IT: 27, LI: 21, LT: 20, LU: 20, LV: 21, MC: 27, MD: 24, ME: 22, MK: 19, MT: 31, NL: 18, NO: 15, PL: 28, PT: 25, RO: 24, RS: 22, SE: 24, SI: 19, SK: 24, SM: 27, TR: 26, UA: 29, VA: 22, XK: 20 };
+// Liefert { text, error }. Was nicht wie eine IBAN aussieht, gilt als Kontonummer und bleibt unverändert.
+export function iban(input) {
+  const text = String(input ?? '').trim(), s = text.toUpperCase().replace(/^IBAN\b:?/, '').replace(/[\s.-]/g, ''), len = IBAN_LEN[s.slice(0, 2)];
+  if (!/^[A-Z]{2}[\dO]{2}/.test(s) || (!len && (s.length < 15 || s.length > 34))) return { text, error: '' };
+  if (!/^[A-Z]{2}\d{2}[A-Z\d]*$/.test(s)) return { text, error: 'Die IBAN enthält ungültige Zeichen. Nach dem Ländercode folgen zwei Ziffern, danach nur Buchstaben und Ziffern.' };
+  if (len && s.length !== len) return { text, error: `Eine IBAN mit ${s.slice(0, 2)} hat ${len} Zeichen, eingegeben sind ${s.length}.` };
+  // ISO 7064 Mod 97-10: erste vier Zeichen ans Ende, Buchstaben als 10 bis 35
+  const digits = (s.slice(4) + s.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55);
+  if (BigInt(digits) % 97n !== 1n) return { text, error: 'Die Prüfziffer der IBAN stimmt nicht. Bitte auf Tippfehler prüfen.' };
+  return { text: s.replace(/(.{4})(?=.)/g, '$1 '), error: '' };
+}

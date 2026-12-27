@@ -102,6 +102,7 @@ function fieldHTML(f, o) {
     case 'sel': i = `<select ${a}>${options(f.o)}</select>`; break;
     case 'person': i = `<select ${a}>${options([...db.persons.map(p => [p.id, p.name]), ['all', 'Gemeinsam']])}</select>`; break;
     case 'ref': i = `<select ${a}>${options([['', 'Keine Zuordnung'], ...db.items.filter(x => x.type === (f.k === 'depot' ? 'depot' : 'immobilie')).map(x => [x.id, x.name])])}</select>`; break;
+    case 'iban': i = `<input type="text" ${a} data-iban autocomplete="off" autocapitalize="characters" spellcheck="false" value="${esc(C.iban(v).text)}"><small class="bad" role="alert"></small>`; break;
     default: i = `<input type="text" ${a} value="${esc(v)}">`;
   }
   return `<div class="${f.t === 'area' || f.area || f.search ? 'wide' : ''}"><label class="f"><span>${esc(f.l)}</span>${i}${f.h ? `<small>${esc(f.h)}</small>` : ''}</label>${f.t === 'secret' ? `<button type="button" class="link" data-act="unmask" data-k="${f.k}">Anzeigen</button>` : ''}${f.search ? '<button type="button" data-act="search" style="margin-top:.5rem">Wertpapier suchen</button><div class="hits" id="hits"></div>' : ''}</div>`;
@@ -132,7 +133,13 @@ const closeForm = () => { dlg.close(); dlg.replaceChildren(); form = null; };
 const cancelForm = () => { if (!form?.touched || confirm('Eingaben verwerfen?')) closeForm(); };
 dlg.addEventListener('cancel', e => { e.preventDefault(); cancelForm(); });
 dlg.addEventListener('input', () => { if (form) form.touched = true; });
+function checkIban(el) {
+  const { text, error } = C.iban(el.value);
+  el.value = text; el.setCustomValidity(error); el.setAttribute('aria-invalid', !!error);
+  el.nextElementSibling.textContent = error;
+}
 dlg.addEventListener('change', e => {
+  if (e.target.matches('[data-iban]')) return checkIban(e.target);
   if (e.target.tagName !== 'SELECT' || !form) return;
   const n = e.target.name, d = readForm();
   if (n === 'preset' && PRESETS[d.preset]) { const [name, metal, fine] = PRESETS[d.preset]; Object.assign(d, { name, metal, fine, valuation: 'metall', kind: d.preset.startsWith('bar') ? 'barren' : 'muenze' }); }
@@ -144,8 +151,9 @@ dlg.addEventListener('change', e => {
 dlg.addEventListener('submit', async e => {
   e.preventDefault();
   const err = t => { dlg.querySelector('.err').textContent = t; };
+  dlg.querySelectorAll('[data-iban]').forEach(checkIban);
   const bad = [...dlg.querySelectorAll('input')].find(i => !i.checkValidity());
-  if (bad) { bad.focus(); return err(bad.validity.valueMissing ? 'Bitte dieses Feld ausfüllen.' : 'Bitte einen gültigen Wert eingeben.'); }
+  if (bad) { bad.focus(); return err(bad.validity.customError ? '' : bad.validity.valueMissing ? 'Bitte dieses Feld ausfüllen.' : 'Bitte einen gültigen Wert eingeben.'); }
   const btn = dlg.querySelector('.primary'), mine = form; btn.disabled = true;
   try { const msg = await mine.onSave(readForm()); if (msg) err(msg); else if (form === mine) closeForm(); }
   catch (x) { err(x.message); }
@@ -183,6 +191,7 @@ function display(f, v) {
   if (f.t === 'sel') return f.o.find(o => o[0] === v)?.[1] ?? v;
   if (f.t === 'person') return personName(v);
   if (f.t === 'ref') return item(v)?.name ?? '';
+  if (f.t === 'iban') return C.iban(v).text;
   return String(v);
 }
 const AUTO_DATE = { immobilie: 'value', schuld: 'balance', wertgegenstand: 'value' };
@@ -200,7 +209,7 @@ function editItem(type, it) {
     const vk = AUTO_DATE[type]; // Neuer Wert ohne neues Datum gilt ab heute
     if (it && vk && d[vk] !== it[vk] && d.asof === it.asof) d.asof = today();
     if (it) {
-      const diff = fields.filter(f => f.k && (d[f.k] ?? '') !== (it[f.k] ?? '')).map(f => `${f.l}: ${display(f, it[f.k]) || 'leer'} → ${display(f, d[f.k]) || 'leer'}`);
+      const diff = fields.filter(f => f.k && (d[f.k] ?? '') !== (it[f.k] ?? '') && !(f.t === 'iban' && display(f, d[f.k]) === display(f, it[f.k]))).map(f => `${f.l}: ${display(f, it[f.k]) || 'leer'} → ${display(f, d[f.k]) || 'leer'}`);
       if (d.price !== it.price || d.symbol !== it.symbol) d.priceTime = d.price !== it.price ? new Date().toISOString() : null;
       for (const f of fields) if (f.k) it[f.k] = d[f.k];
       it.login = d.login;
@@ -420,7 +429,7 @@ const PAGES = {
     <section class="panel"><div class="row spread"><h2>Wichtige Orte und Wünsche</h2><button class="noprint" data-act="info">Bearbeiten</button></div><dl>${INFO.filter(f => f.k !== 'letter').map(f => `<dt>${esc(f.l)}</dt><dd>${esc(e.info[f.k]) || '<span class="muted">Noch offen</span>'}</dd>`).join('')}</dl></section>
     ${db.logins.length ? `<section class="panel"><h2>Wichtige Zugänge</h2><p class="muted">Bei jedem Zugang steht, wo das Passwort liegt.${db.settings.pmName || db.settings.pmUrl ? ` Passwort-Manager: ${esc([db.settings.pmName, db.settings.pmUrl].filter(Boolean).join(', '))}.` : ''}</p><div class="scroll"><table><tbody>${db.logins.map(l => `<tr><td style="width:36%"><strong>${esc(l.name)}</strong><small>${esc(personName(l.owner))}</small></td><td>${esc(l.user)}<small>${webLink(l.url)}</small><small>Passwort: ${l.via === 'pm' ? 'im Passwort-Manager' : 'in FinTracker unter „Passwörter“'}</small></td><td style="white-space:pre-wrap">${[l.address, l.note].filter(Boolean).map(esc).join('\n')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     ${db.docs.length ? `<section class="panel"><h2>Abgelegte Dokumente</h2><p class="muted">Lassen sich in FinTracker unter „Dokumente“ öffnen.</p><table><tbody>${db.docs.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(item(d.item)?.name)}</td></tr>`).join('')}</tbody></table></section>` : ''}
-    <section class="panel"><h2>Alle Vermögenswerte und Verträge</h2>${Object.entries(TYPES).map(([t, T]) => { const l = open.filter(i => i.type === t); return l.length ? `<h3>${T.many}</h3><div class="scroll"><table><tbody>${l.map(i => { const x = C.value(db, i); return `<tr><td style="width:36%"><a href="#item/${i.id}">${esc(i.name)}</a><small>${[i.inst || item(i.depot)?.name, i.ref, personName(i.owner)].filter(Boolean).map(esc).join('<br>')}</small></td>
+    <section class="panel"><h2>Alle Vermögenswerte und Verträge</h2>${Object.entries(TYPES).map(([t, T]) => { const l = open.filter(i => i.type === t); return l.length ? `<h3>${T.many}</h3><div class="scroll"><table><tbody>${l.map(i => { const x = C.value(db, i); return `<tr><td style="width:36%"><a href="#item/${i.id}">${esc(i.name)}</a><small>${[i.inst || item(i.depot)?.name, display(T.f.find(f => f.k === 'ref') || {}, i.ref), personName(i.owner)].filter(Boolean).map(esc).join('<br>')}</small></td>
       <td>${[i.access && access[i.access], i.place && `Ort: ${i.place}`, i.contact && `Kontakt: ${i.contact}`, i.docs && `Unterlagen: ${i.docs}`, i.beneficiary && `Begünstigt: ${i.beneficiary}`, i.deathSum && `Im Todesfall: ${money(i.deathSum, i.ccy)}`, i.survivor && `Partnerrente pro Jahr: ${money(i.survivor, i.ccy)}`, !item(i.depot) && loginOf(i)?.url && `Login: ${loginOf(i).url}`, i.note].filter(Boolean).map(s => `<div style="white-space:pre-wrap">${esc(s)}</div>`).join('')}</td><td class="n">${rent(i) ?? (x && x.v ? money(x.v, x.c) : '')}</td></tr>`; }).join('')}</tbody></table></div>` : ''; }).join('') || '<p class="muted">Noch nichts erfasst.</p>'}</section>`;
   },
 
