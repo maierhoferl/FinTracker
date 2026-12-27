@@ -28,6 +28,10 @@ Eine Seite dazu druckt „Notfall“ → „Anleitung zum Einloggen“ (Computer
 
 PDFs, Bilder und andere Dateien (bis 49 MB) lassen sich unter „Dokumente“ oder direkt bei einem Konto oder Vertrag ablegen. Jede Datei liegt einzeln verschlüsselt in `data/files/`. PDFs und gängige Bilder öffnen sich in der App, alles andere per Download. Heruntergeladene Kopien sind nicht verschlüsselt.
 
+## Logins
+
+Jedes Konto, jeder Vertrag und jede Zahlung hat einen Abschnitt „Login“ mit Internetadresse und Zugangsdaten. Standard ist der Passwort-Manager (einmal unter „Passwörter“ eintragen), wahlweise speichert FinTracker das Passwort selbst. Einmal eingegeben, erscheint der Zugang beim Eintrag, in den Listen („Anmelden“) und unter „Passwörter“. Wertpapiere übernehmen den Login ihres Depots.
+
 ## Sicherung
 
 - Die heruntergeladene Sicherung enthält alle Dokumente. Die Tagesstände in `data/backups/` enthalten nur die Angaben dazu, die Dateien selbst liegen in `data/files/`.

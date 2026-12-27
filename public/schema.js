@@ -127,11 +127,13 @@ export const TASKS = [
 ];
 // Zugänge. Felder mit t: 'secret' werden verdeckt gezeigt, nie in der Notfallmappe gedruckt und nie protokolliert.
 export const LOGIN_KINDS = { bank: 'Banken und Broker', email: 'E-Mail', behoerde: 'Behörden und Steuern', vorsorge: 'Pensionen und Versicherungen', geraet: 'Geräte und Telefon', haushalt: 'Haushalt und Verträge', andere: 'Anderes' };
+export const LOGIN_VIA = { pm: 'Im Passwort-Manager', hier: 'In FinTracker speichern' };
+const stored = d => d.via === 'hier' || !!(d.secret || d.codes); // Gespeichertes nie verstecken
 export const LOGIN = [
   { k: 'name', l: 'Bezeichnung', req: true }, { k: 'kind', l: 'Bereich', t: 'sel', o: opt(LOGIN_KINDS) },
-  { k: 'url', l: 'Internetadresse' }, { k: 'user', l: 'Benutzername / E-Mail / Kundennummer' },
-  { k: 'secret', l: 'Passwort / PIN', t: 'secret' }, owner,
-  { k: 'codes', l: 'Zweiter Faktor und Wiederherstellungscodes', t: 'secret', area: true, h: 'Auch notieren, welches Telefon oder Gerät den Code erhält.' },
+  { k: 'url', l: 'Internetadresse' }, { k: 'via', l: 'Wo liegt das Passwort?', t: 'sel', o: opt(LOGIN_VIA) }, { k: 'user', l: 'Benutzername / E-Mail / Kundennummer' },
+  { k: 'secret', l: 'Passwort / PIN', t: 'secret', w: stored }, owner,
+  { k: 'codes', l: 'Zweiter Faktor und Wiederherstellungscodes', t: 'secret', area: true, w: stored, h: 'Auch notieren, welches Telefon oder Gerät den Code erhält.' },
   { k: 'address', l: 'Postadresse / Telefon des Anbieters', t: 'area' }, { k: 'note', l: 'Hinweis für die Familie', t: 'area', h: 'Erscheint in der gedruckten Notfallmappe. Keine Passwörter eintragen.' },
 ];
 export const INFO = [

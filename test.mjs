@@ -60,6 +60,13 @@ assert.deepEqual(new Uint8Array(await un.files[0].blob.arrayBuffer()), sf.data);
 assert.deepEqual(await unpack(new Blob([text])), { vault, files: [] }); // Sicherungen ohne Dokumente
 await assert.rejects(unpack(bak.slice(0, bak.size - 1)), /unvollständig/);
 await assert.rejects(unpack(new Blob(['{}'])), /keine FinTracker-Sicherung/);
+// Zugänge: Daten landen nur in db.logins, nie in der Anlage
+const ld = { logins: [] }, d1 = { name: 'Haushalt', login: '', l_url: 'axa.ch', l_via: 'hier', l_user: 'max', l_secret: 'geheim', l_codes: '' };
+C.takeLogin(ld, d1, { id: 'l1', name: 'AXA' });
+assert.deepEqual(d1, { name: 'Haushalt', login: 'l1' }); assert.equal(ld.logins[0].secret, 'geheim');
+const d2 = { ...C.loginDraft(ld.logins[0]), l_url: 'axa.ch/login' }; C.takeLogin(ld, d2, { id: 'l2' });
+assert.equal(ld.logins.length, 1); assert.equal(ld.logins[0].url, 'axa.ch/login'); assert.equal(ld.logins[0].name, 'AXA');
+const d3 = C.loginDraft(); assert.equal(d3.l_via, 'pm'); C.takeLogin(ld, d3, { id: 'l3' }); assert.equal(d3.login, ''); assert.equal(ld.logins.length, 1);
 // Server
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fintracker-'));
 process.env.PORT = '4799'; process.env.FINTRACKER_DATA = dir;

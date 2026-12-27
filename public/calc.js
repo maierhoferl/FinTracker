@@ -203,3 +203,17 @@ export function deathCase(db, dead, d = today()) {
   const cf = cashflow(db, { dead, d }), monthly = (cf.income + cf.costs) / 12;
   return { lump, accounts, cash, cf, monthly, months: monthly < 0 ? cash / -monthly : Infinity };
 }
+
+/* ---------- Zugänge ---------- */
+// Zugangsdaten stehen nur in db.logins, eine Anlage merkt sich die id. Im Formular der Anlage heißen die Felder l_*.
+export const LOGIN_PART = ['url', 'via', 'user', 'secret', 'codes'];
+export const loginDraft = l => ({ login: l?.id || '', ...Object.fromEntries(LOGIN_PART.map(k => ['l_' + k, l?.[k] || (k === 'via' ? 'pm' : '')])) });
+// Nimmt die l_*-Felder aus dem Entwurf und schreibt sie in den gewählten oder einen neuen Zugang.
+export function takeLogin(db, d, fresh) {
+  const v = {};
+  for (const k of LOGIN_PART) { v[k] = d['l_' + k] ?? ''; delete d['l_' + k]; }
+  let l = db.logins.find(x => x.id === d.login);
+  if (!l && (v.url || v.user || v.secret || v.codes)) db.logins.push(l = { address: '', note: '', ...fresh });
+  if (l) Object.assign(l, v);
+  d.login = l?.id || '';
+}

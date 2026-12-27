@@ -138,6 +138,7 @@ dlg.addEventListener('change', e => {
   if (n === 'preset' && PRESETS[d.preset]) { const [name, metal, fine] = PRESETS[d.preset]; Object.assign(d, { name, metal, fine, valuation: 'metall', kind: d.preset.startsWith('bar') ? 'barren' : 'muenze' }); }
   if (n === 'model') { d.ccy = ['at', 'bvk'].includes(d.model) ? 'EUR' : 'CHF'; if (d.model === 'ahv') d.payments = 13; }
   if (n === 'region') d.ccy = d.region === 'AT' ? 'EUR' : d.region === 'none' ? d.ccy : 'CHF';
+  if (n === 'login') Object.assign(d, C.loginDraft(db.logins.find(l => l.id === d.login)));
   drawForm(); dlg.querySelector(`[name="${n}"]`)?.focus();
 });
 dlg.addEventListener('submit', async e => {
@@ -185,16 +186,24 @@ function display(f, v) {
   return String(v);
 }
 const AUTO_DATE = { immobilie: 'value', schuld: 'balance', wertgegenstand: 'value' };
+const LOGIN_KIND_OF = { konto: 'bank', depot: 'bank', wertpapier: 'bank', schuld: 'bank', pension: 'vorsorge', versicherung: 'vorsorge', immobilie: 'haushalt', ausgabe: 'haushalt' };
+const loginFields = () => {
+  const own = d => !item(d.depot), part = k => { const f = LOGIN.find(f => f.k === k); return { ...f, k: 'l_' + k, w: d => own(d) && (!f.w || f.w({ via: d.l_via, secret: d.l_secret, codes: d.l_codes })) }; };
+  return [{ sec: 'Login', w: own }, { k: 'login', l: 'Zugang', t: 'sel', w: own, o: [['', 'Neuer Zugang'], ...db.logins.map(l => [l.id, [l.name, l.user].filter(Boolean).join(', ')])], h: 'Erscheint auch unter „Passwörter“. Ein Zugang kann zu mehreren Einträgen gehören, Änderungen gelten dann überall.' }, ...C.LOGIN_PART.map(part)];
+};
 function editItem(type, it) {
-  const T = TYPES[type], fields = T.f;
-  openForm(it ? `${it.name} bearbeiten` : `${T.one} hinzufügen`, fields, it || { ...DEFAULTS[type], asof: today() }, async d => {
+  const T = TYPES[type], fields = T.f, at = fields.findIndex(f => f.sec === 'Für die Familie');
+  openForm(it ? `${it.name} bearbeiten` : `${T.one} hinzufügen`, [...fields.slice(0, at), ...loginFields(), ...fields.slice(at)], { ...(it || { ...DEFAULTS[type], asof: today() }), ...C.loginDraft(db.logins.find(l => l.id === it?.login)) }, async d => {
     if (d.share != null && (d.share < 0 || d.share > 100)) return 'Eigentumsanteil muss zwischen 0 und 100 liegen.';
+    if (item(d.depot)) Object.assign(d, C.loginDraft()); // gilt der Zugang des Depots
+    C.takeLogin(db, d, { id: uid(), name: d.inst || d.name, kind: LOGIN_KIND_OF[type] || 'andere', owner: d.owner });
     const vk = AUTO_DATE[type]; // Neuer Wert ohne neues Datum gilt ab heute
     if (it && vk && d[vk] !== it[vk] && d.asof === it.asof) d.asof = today();
     if (it) {
       const diff = fields.filter(f => f.k && (d[f.k] ?? '') !== (it[f.k] ?? '')).map(f => `${f.l}: ${display(f, it[f.k]) || 'leer'} → ${display(f, d[f.k]) || 'leer'}`);
       if (d.price !== it.price || d.symbol !== it.symbol) d.priceTime = d.price !== it.price ? new Date().toISOString() : null;
       for (const f of fields) if (f.k) it[f.k] = d[f.k];
+      it.login = d.login;
       it.priceTime = d.priceTime; it.touched = today();
       if (diff.length) log(it, diff.join('\n'));
     } else {
@@ -275,7 +284,7 @@ const PAGES = {
   vermoegen() {
     const row = (it, child) => {
       const x = C.value(db, it), b = C.conv(db, x.v, x.c), nc = it.comments.length;
-      return `<tr class="${child ? 'child' : ''}"><td><a href="#item/${it.id}">${esc(it.name)}</a><small>${[it.inst, personName(it.owner), nc && `${nc} ${nc > 1 ? 'Kommentare' : 'Kommentar'}`].filter(Boolean).map(esc).join(', ')}</small></td><td><small>${esc(sourceNote(it))}${!C.counts(db, it) ? '<br>nicht im Nettovermögen' : ''}</small></td>
+      return `<tr class="${child ? 'child' : ''}"><td><a href="#item/${it.id}">${esc(it.name)}</a>${loginLink(it)}<small>${[it.inst, personName(it.owner), nc && `${nc} ${nc > 1 ? 'Kommentare' : 'Kommentar'}`].filter(Boolean).map(esc).join(', ')}</small></td><td><small>${esc(sourceNote(it))}${!C.counts(db, it) ? '<br>nicht im Nettovermögen' : ''}</small></td>
       <td class="n">${x.c !== db.settings.base ? money(x.v, x.c) : ''}</td><td class="n">${it.type === 'versicherung' && !x.v ? (it.deathSum ? `${money(it.deathSum, it.ccy)}<small>im Todesfall</small>` : '') : money(b)}</td></tr>`;
     };
     const table = rows => `<div class="scroll"><table><thead><tr><th>Bezeichnung</th><th>Stand</th><th class="n">Eigene Währung</th><th class="n">In ${db.settings.base}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -297,7 +306,7 @@ const PAGES = {
 
   item(id) {
     const it = item(id); if (!it) return '<h1>Nicht gefunden</h1><p><a href="#vermoegen">Zur Vermögensliste</a></p>';
-    const T = TYPES[it.type], x = C.value(db, it), facts = [], flow = isFlow(it.type);
+    const T = TYPES[it.type], x = C.value(db, it), facts = [], flow = isFlow(it.type), login = loginOf(it), holder = item(it.depot) || it;
     const fact = (l, v) => facts.push(`<dt>${esc(l)}</dt><dd>${v}</dd>`);
     if (it.type === 'wertpapier' && it.cost && it.kind !== 'anleihe' && it.kind !== 'option' && it.price != null) { const g = (it.price - it.cost) * (it.qty || 0); fact('Kursgewinn seit Kauf', `${signed(g)} ${esc(it.ccy)} (${nf((it.price / it.cost - 1) * 100, 1)} %)`); }
     if (it.type === 'immobilie') {
@@ -318,7 +327,9 @@ const PAGES = {
     ${it.closed ? `<div class="warn">Seit ${day(it.closed)} ${flow ? 'beendet. Zählt nicht mehr zu den Ein- und Ausgaben.' : 'nicht mehr im Vermögen. Der Verlauf davor bleibt in der Analyse.'}</div>` : ''}
     ${x ? `<section class="panel"><div class="net">${money(x.v, x.c)}</div><p class="muted">${x.c !== db.settings.base ? money(C.conv(db, x.v, x.c)) + '. ' : ''}${esc(sourceNote(it))}</p></section>` : ''}
     <div class="cols"><section class="panel"><h2>Details</h2><dl>${facts.join('')}${f.map(f => `<dt>${esc(f.l)}</dt><dd>${esc(display(f, it[f.k]))}</dd>`).join('')}</dl></section>
-    <div><section class="panel"><div class="row spread"><h2>Kommentare</h2><button data-act="comment" data-id="${id}">Kommentar schreiben</button></div>
+    <div><section class="panel"><div class="row spread"><h2>Login</h2>${login ? `<div class="row">${loginLink(it)}<button data-act="login" data-id="${login.id}">Login ändern</button></div>` : `<button data-act="edit" data-id="${holder.id}">Login hinzufügen</button>`}</div>
+      ${holder === it ? '' : `<p class="muted">Vom Depot <a href="#item/${holder.id}">${esc(holder.name)}</a></p>`}${login ? loginFacts(login) : '<p class="muted">Noch kein Login.</p>'}</section>
+    <section class="panel"><div class="row spread"><h2>Kommentare</h2><button data-act="comment" data-id="${id}">Kommentar schreiben</button></div>
       ${it.comments.map((c, i) => `<div class="note"><small>${day(c.d)}</small><p>${esc(c.t)}</p><button class="link" data-act="delcomment" data-id="${id}" data-i="${i}">Löschen</button></div>`).reverse().join('') || '<p class="muted">Noch keine Kommentare.</p>'}</section>
     <section class="panel"><div class="row spread"><h2>Dokumente</h2><button data-act="adddoc" data-id="${id}">Dokument hinzufügen</button></div>${docsOf(id).length ? docTable(docsOf(id)) : '<p class="muted">Noch keine Dokumente.</p>'}</section>
     ${x ? `<section class="panel"><div class="row spread"><h2>Wertverlauf</h2><button data-act="history" data-id="${id}">Früheren Wert eintragen</button></div><table><tbody>
@@ -327,16 +338,16 @@ const PAGES = {
 
   einkommen() {
     const cf = C.cashflow(db), pens = live().filter(i => i.type === 'pension').map(i => ({ i, p: C.pension(db, i) }));
-    const tbl = (rows, sum) => `<div class="scroll"><table><tbody>${rows.map(r => `<tr><td><a href="#item/${r.id}">${esc(r.name)}</a><small>${esc(r.label)}</small></td><td class="n">${money(r.base)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Summe</td><td class="n">${money(sum)}</td></tr></tfoot></table></div>`;
+    const tbl = (rows, sum) => `<div class="scroll"><table><tbody>${rows.map(r => `<tr><td><a href="#item/${r.id}">${esc(r.name)}</a>${loginLink(item(r.id))}<small>${esc(r.label)}</small></td><td class="n">${money(r.base)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Summe</td><td class="n">${money(sum)}</td></tr></tfoot></table></div>`;
     // Künftige, abgelaufene oder leere Posten fehlen in der Jahresrechnung, müssen aber auffindbar bleiben.
     const idle = live().filter(i => isFlow(i.type) && !cf.rows.some(r => r.id === i.id));
     const why = i => i.start > today() ? `ab ${day(i.start)}` : i.end && i.end < today() ? `bis ${day(i.end)}` : 'Betrag oder Zahlungen pro Jahr fehlen';
     const annual = pens.reduce((s, { i, p }) => s + (p.annual ? C.conv(db, p.annual, i.ccy) : 0), 0), lump = pens.filter(({ p }) => p.projected && !p.annual).reduce((s, { i, p }) => s + C.conv(db, p.projected, i.ccy), 0);
     return `<div class="head row spread"><h1>Ein- und Ausgaben</h1><div class="row"><button data-act="new" data-type="einkommen">Einkommen hinzufügen</button><button data-act="new" data-type="ausgabe">Fixkosten hinzufügen</button><button data-act="new" data-type="pension">Pension hinzufügen</button></div></div>
     <div class="cols"><section class="panel"><h2>Einnahmen pro Jahr</h2>${tbl(cf.rows.filter(r => r.amount > 0), cf.income)}</section><section class="panel"><h2>Ausgaben und Tilgung pro Jahr</h2>${tbl(cf.rows.filter(r => r.amount < 0), cf.costs)}</section></div>
-    ${idle.length ? `<section class="panel"><h2>Derzeit nicht mitgezählt</h2>${idle.map(i => `<p><a href="#item/${i.id}">${esc(i.name)}</a>, ${TYPES[i.type].one}, ${why(i)}</p>`).join('')}</section>` : ''}
+    ${idle.length ? `<section class="panel"><h2>Derzeit nicht mitgezählt</h2>${idle.map(i => `<p><a href="#item/${i.id}">${esc(i.name)}</a>, ${TYPES[i.type].one}, ${why(i)}${loginLink(i)}</p>`).join('')}</section>` : ''}
     <section class="panel"><h2>Im Ruhestand</h2>${pens.length ? `<div class="scroll"><table><thead><tr><th>Zusage</th><th>Beginn</th><th class="n">Kapital dann</th><th class="n">Rente pro Jahr</th><th class="n">In ${db.settings.base} pro Jahr</th></tr></thead><tbody>
-      ${pens.map(({ i, p }) => `<tr><td><a href="#item/${i.id}">${esc(i.name)}</a><small>${esc(personName(i.owner))}</small></td><td>${day(p.start) || 'Geburtsdatum fehlt'}</td><td class="n">${p.projected ? money(p.projected, i.ccy) : ''}</td><td class="n">${p.annual ? money(p.annual, i.ccy) : ''}</td><td class="n">${p.annual ? money(C.conv(db, p.annual, i.ccy)) : ''}</td></tr>`).join('')}
+      ${pens.map(({ i, p }) => `<tr><td><a href="#item/${i.id}">${esc(i.name)}</a>${loginLink(i)}<small>${esc(personName(i.owner))}</small></td><td>${day(p.start) || 'Geburtsdatum fehlt'}</td><td class="n">${p.projected ? money(p.projected, i.ccy) : ''}</td><td class="n">${p.annual ? money(p.annual, i.ccy) : ''}</td><td class="n">${p.annual ? money(C.conv(db, p.annual, i.ccy)) : ''}</td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="4">Renten, wenn alle laufen${lump ? `; zusätzlich ${money(lump)} Kapital` : ''}</td><td class="n">${money(annual)}</td></tr></tfoot></table></div>
       <p class="muted">Brutto, zu heutigen Wechselkursen. Hochrechnung mit den Annahmen je Zusage, keine Auskunft der Kassen. Kapitalbezug und Rente schließen sich bei der Pensionskasse meist gegenseitig aus.</p>` : '<p class="muted">Noch keine Pensionszusage erfasst.</p>'}</section>
     ${closedList(db.items.filter(i => !C.isOpen(i) && isFlow(i.type)), 'Beendet')}`;
@@ -371,11 +382,12 @@ const PAGES = {
   },
 
   passwoerter() {
-    const secret = (l, k) => l[k] ? `<div class="secret noprint"><span data-secret="${l.id}-${k}">••••••••</span><button class="link" data-act="reveal" data-id="${l.id}" data-k="${k}">Anzeigen</button><button class="link" data-act="copy" data-id="${l.id}" data-k="${k}">Kopieren</button></div>` : '';
     return `<div class="head row spread"><h1>Passwörter und Zugänge</h1><button class="primary" data-act="login">Zugang hinzufügen</button></div>
+    <section class="panel"><div class="row spread"><h2>Passwort-Manager</h2><button data-act="manager">${db.settings.pmName ? 'Ändern' : 'Eintragen'}</button></div>
+      ${db.settings.pmName ? `<p>${managerLink()}</p>` : '<p class="muted">Noch nicht eingetragen. Neue Logins verweisen standardmäßig hierher.</p>'}${db.emergency.info.passwords ? `<p class="muted">Notfallzugang: ${esc(db.emergency.info.passwords)}</p>` : ''}</section>
     ${db.logins.length ? '' : '<section class="panel"><h2>Noch keine Zugänge</h2><p>Mit dem E-Mail-Konto beginnen: Darüber lassen sich die meisten anderen Passwörter zurücksetzen. Danach Banken und Telefon-PIN ergänzen.</p></section>'}
     ${Object.entries(LOGIN_KINDS).map(([k, t]) => { const ls = db.logins.filter(l => l.kind === k); return ls.length ? `<section class="panel"><h2>${t}</h2>${ls.map(l => `<div class="note row spread"><div><strong>${esc(l.name)}</strong> <small>${esc(personName(l.owner))}</small>
-      <dl>${[['Internetadresse', webLink(l.url)], ['Benutzername', esc(l.user) + (l.user ? ` <button class="link noprint" data-act="copy" data-id="${l.id}" data-k="user">Kopieren</button>` : '')], ['Passwort / PIN', secret(l, 'secret')], ['Zweiter Faktor', secret(l, 'codes')], ['Adresse', esc(l.address)], ['Hinweis', esc(l.note)]].filter(x => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl></div>
+      ${loginFacts(l)}</div>
       <span class="noprint"><button class="link" data-act="login" data-id="${l.id}">Ändern</button><button class="link" data-act="dellogin" data-id="${l.id}">Löschen</button></span></div>`).join('')}</section>` : ''; }).join('')}
     <p class="muted">Verschlüsselt im selben Tresor wie die Finanzdaten. Die gedruckte Notfallmappe nennt nur Anbieter und Benutzernamen, nie Passwörter.</p>`;
   },
@@ -386,6 +398,7 @@ const PAGES = {
     if (!e.contacts.length) gaps.push('Kontakte fehlen, zum Beispiel Notar, Bank, Personalabteilung.');
     if (!e.info.will) gaps.push('Ort des Testaments fehlt.');
     if (!e.info.passwords && !db.logins.length) gaps.push('Zugänge fehlen: wichtige Konten unter „Passwörter“ erfassen.');
+    if (!e.info.passwords && db.logins.some(l => l.via === 'pm')) gaps.push('Notfallzugang zum Passwort-Manager fehlt. Unter „Passwörter“ eintragen.');
     if (db.logins.length && !e.info.app) gaps.push('Ort des FinTracker-Passworts fehlt. Ohne es kommt die Familie nicht an die Zugänge.');
     const na = open.filter(i => i.type === 'konto' && !i.access); if (na.length) gaps.push(`Zugriff im Ernstfall offen bei: ${na.map(i => i.name).join(', ')}.`);
     if (!dc.accounts.length) gaps.push('Kein Konto, auf das die Familie sofort zugreifen kann.');
@@ -405,10 +418,10 @@ const PAGES = {
     <section class="panel"><h2>Fristen aus Verträgen</h2>${dueList(dueDates())}</section></div>
     <section class="panel"><div class="row spread"><h2>Kontakte</h2><button class="noprint" data-act="contact">Kontakt hinzufügen</button></div>${e.contacts.length ? `<div class="scroll"><table><tbody>${e.contacts.map(c => `<tr><td><strong>${esc(c.name)}</strong><small>${esc(c.role)}</small></td><td>${esc(c.phone)}<small>${esc(c.email)}</small></td><td>${esc(c.note)}</td><td class="n noprint"><button class="link" data-act="contact" data-id="${c.id}">Ändern</button><button class="link" data-act="delcontact" data-id="${c.id}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : '<p class="muted">Noch keine Kontakte.</p>'}</section>
     <section class="panel"><div class="row spread"><h2>Wichtige Orte und Wünsche</h2><button class="noprint" data-act="info">Bearbeiten</button></div><dl>${INFO.filter(f => f.k !== 'letter').map(f => `<dt>${esc(f.l)}</dt><dd>${esc(e.info[f.k]) || '<span class="muted">Noch offen</span>'}</dd>`).join('')}</dl></section>
-    ${db.logins.length ? `<section class="panel"><h2>Wichtige Zugänge</h2><p class="muted">Passwörter stehen in FinTracker unter „Passwörter“.</p><div class="scroll"><table><tbody>${db.logins.map(l => `<tr><td style="width:36%"><strong>${esc(l.name)}</strong><small>${esc(personName(l.owner))}</small></td><td>${esc(l.user)}<small>${esc(l.url)}</small></td><td style="white-space:pre-wrap">${[l.address, l.note].filter(Boolean).map(esc).join('\n')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
+    ${db.logins.length ? `<section class="panel"><h2>Wichtige Zugänge</h2><p class="muted">Bei jedem Zugang steht, wo das Passwort liegt.${db.settings.pmName || db.settings.pmUrl ? ` Passwort-Manager: ${esc([db.settings.pmName, db.settings.pmUrl].filter(Boolean).join(', '))}.` : ''}</p><div class="scroll"><table><tbody>${db.logins.map(l => `<tr><td style="width:36%"><strong>${esc(l.name)}</strong><small>${esc(personName(l.owner))}</small></td><td>${esc(l.user)}<small>${webLink(l.url)}</small><small>Passwort: ${l.via === 'pm' ? 'im Passwort-Manager' : 'in FinTracker unter „Passwörter“'}</small></td><td style="white-space:pre-wrap">${[l.address, l.note].filter(Boolean).map(esc).join('\n')}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
     ${db.docs.length ? `<section class="panel"><h2>Abgelegte Dokumente</h2><p class="muted">Lassen sich in FinTracker unter „Dokumente“ öffnen.</p><table><tbody>${db.docs.map(d => `<tr><td>${esc(d.name)}</td><td>${esc(item(d.item)?.name)}</td></tr>`).join('')}</tbody></table></section>` : ''}
     <section class="panel"><h2>Alle Vermögenswerte und Verträge</h2>${Object.entries(TYPES).map(([t, T]) => { const l = open.filter(i => i.type === t); return l.length ? `<h3>${T.many}</h3><div class="scroll"><table><tbody>${l.map(i => { const x = C.value(db, i); return `<tr><td style="width:36%"><a href="#item/${i.id}">${esc(i.name)}</a><small>${[i.inst || item(i.depot)?.name, i.ref, personName(i.owner)].filter(Boolean).map(esc).join('<br>')}</small></td>
-      <td>${[i.access && access[i.access], i.place && `Ort: ${i.place}`, i.contact && `Kontakt: ${i.contact}`, i.docs && `Unterlagen: ${i.docs}`, i.beneficiary && `Begünstigt: ${i.beneficiary}`, i.deathSum && `Im Todesfall: ${money(i.deathSum, i.ccy)}`, i.survivor && `Partnerrente pro Jahr: ${money(i.survivor, i.ccy)}`, i.note].filter(Boolean).map(s => `<div style="white-space:pre-wrap">${esc(s)}</div>`).join('')}</td><td class="n">${rent(i) ?? (x && x.v ? money(x.v, x.c) : '')}</td></tr>`; }).join('')}</tbody></table></div>` : ''; }).join('') || '<p class="muted">Noch nichts erfasst.</p>'}</section>`;
+      <td>${[i.access && access[i.access], i.place && `Ort: ${i.place}`, i.contact && `Kontakt: ${i.contact}`, i.docs && `Unterlagen: ${i.docs}`, i.beneficiary && `Begünstigt: ${i.beneficiary}`, i.deathSum && `Im Todesfall: ${money(i.deathSum, i.ccy)}`, i.survivor && `Partnerrente pro Jahr: ${money(i.survivor, i.ccy)}`, !item(i.depot) && loginOf(i)?.url && `Login: ${loginOf(i).url}`, i.note].filter(Boolean).map(s => `<div style="white-space:pre-wrap">${esc(s)}</div>`).join('')}</td><td class="n">${rent(i) ?? (x && x.v ? money(x.v, x.c) : '')}</td></tr>`; }).join('')}</tbody></table></div>` : ''; }).join('') || '<p class="muted">Noch nichts erfasst.</p>'}</section>`;
   },
 
   einstellungen() {
@@ -421,11 +434,20 @@ const PAGES = {
   },
 };
 // Nur http(s) wird anklickbar, alles andere bleibt Text.
-function webLink(u) {
+function webLink(u, label = u, attr = '') {
   if (!u) return '';
-  try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^/]*:\d/.test(u) ? u : 'https://' + u); if (/^https?:$/.test(x.protocol)) return `<a href="${esc(x.href)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`; } catch { /* als Text zeigen */ }
-  return esc(u);
+  try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^/]*:\d/.test(u) ? u : 'https://' + u); if (/^https?:$/.test(x.protocol)) return `<a href="${esc(x.href)}" target="_blank" rel="noopener noreferrer"${attr}>${esc(label)}</a>`; } catch { /* als Text zeigen */ }
+  return esc(label);
 }
+// Wertpapiere nutzen den Zugang ihres Depots.
+const loginOf = it => db.logins.find(l => l.id === (item(it.depot) || it).login);
+const loginLink = it => { const a = webLink(loginOf(it)?.url, 'Anmelden ↗', ` class="login noprint" aria-label="Anmelden: ${esc(it.name)}"`); return a.startsWith('<a') ? a : ''; };
+const usedBy = l => db.items.filter(i => i.login === l.id);
+const managerLink = () => webLink(db.settings.pmUrl, db.settings.pmName || 'Passwort-Manager') || esc(db.settings.pmName || 'Passwort-Manager');
+const secret = (l, k) => l[k] ? `<div class="secret noprint"><span data-secret="${l.id}-${k}">••••••••</span><button class="link" data-act="reveal" data-id="${l.id}" data-k="${k}">Anzeigen</button><button class="link" data-act="copy" data-id="${l.id}" data-k="${k}">Kopieren</button></div>` : '';
+const loginFacts = l => `<dl>${[['Internetadresse', webLink(l.url)], ['Benutzername', esc(l.user) + (l.user ? ` <button class="link noprint" data-act="copy" data-id="${l.id}" data-k="user">Kopieren</button>` : '')],
+  ['Passwort / PIN', (l.via === 'pm' ? `Im Passwort-Manager${db.settings.pmName || db.settings.pmUrl ? ': ' + managerLink() : ''}` : '') + secret(l, 'secret')], ['Zweiter Faktor', secret(l, 'codes')], ['Adresse', esc(l.address)], ['Hinweis', esc(l.note)],
+  ['Gehört zu', usedBy(l).map(i => `<a href="#item/${i.id}">${esc(i.name)}</a>`).join(', ')]].filter(x => x[1]).map(([a, b]) => `<dt>${a}</dt><dd>${b}</dd>`).join('')}</dl>`;
 const picker = (keep = () => true) => `<div class="pick">${Object.entries(TYPES).filter(([t]) => keep(t)).map(([t, T]) => `<button type="button" data-act="new" data-type="${t}">${T.one}</button>`).join('')}</div>`;
 const range = first => { const m = { '1M': 30, '3M': 91, '1J': 365, '3J': 1096 }[view.range], from = m && C.addDays(today(), -m); return [from && from > first ? from : first, today()]; };
 const inScope = items => view.scope === 'all' ? items : items.filter(i => i.id === view.scope || C.CLASS_OF[i.type] === view.scope);
@@ -552,7 +574,10 @@ const ACT = {
     if (!dlg.open) dlg.showModal();
   },
   login: b => upsert('Zugang', LOGIN, db.logins, b.id),
-  dellogin: b => { const l = db.logins.find(x => x.id === b.id); if (confirm(`Zugang „${l.name}“ samt Passwort löschen?`)) { db.logins = db.logins.filter(x => x !== l); commit(); } },
+  manager: () => openForm('Passwort-Manager', [{ k: 'pmName', l: 'Name', req: true, h: 'Zum Beispiel 1Password, Bitwarden oder Apple Passwörter' }, { k: 'pmUrl', l: 'Internetadresse', h: 'Leer lassen, wenn es nur eine App gibt.' }, INFO.find(f => f.k === 'passwords')],
+    { ...db.settings, passwords: db.emergency.info.passwords }, ({ pmName, pmUrl, passwords }) => { Object.assign(db.settings, { pmName, pmUrl }); db.emergency.info.passwords = passwords; commit(); },
+    { intro: '<p class="muted">Den Notfallzugang nur als Ort beschreiben, kein Passwort eintragen: Er wird in der Notfallmappe gedruckt.</p>' }),
+  dellogin: b => { const l = db.logins.find(x => x.id === b.id), used = usedBy(l); if (confirm(`Zugang „${l.name}“ samt Passwort löschen?${used.length ? ` Er fehlt dann auch bei: ${used.map(i => i.name).join(', ')}.` : ''}`)) { used.forEach(i => { i.login = ''; }); db.logins = db.logins.filter(x => x !== l); commit(); } },
   reveal: (b, btn) => { const el = $(`[data-secret="${b.id}-${b.k}"]`), show = btn.textContent === 'Anzeigen'; el.textContent = show ? db.logins.find(l => l.id === b.id)[b.k] : '••••••••'; btn.textContent = show ? 'Verbergen' : 'Anzeigen'; },
   unmask: (b, btn) => { btn.textContent = dlg.querySelector(`[name="${b.k}"]`).classList.toggle('masked') ? 'Anzeigen' : 'Verbergen'; },
   copy: async b => { await navigator.clipboard.writeText(db.logins.find(l => l.id === b.id)[b.k]); toast(b.k === 'user' ? 'Benutzername kopiert.' : 'Kopiert. Bleibt in der Zwischenablage, bis du etwas anderes kopierst.'); },
@@ -622,6 +647,7 @@ setInterval(() => { if (db && !dirty && Date.now() - lastActive > db.settings.lo
 
 function start(r) {
   ({ db, k: key } = r); db.logins ??= []; db.docs ??= []; // ältere Tresore
+  for (const l of db.logins) l.via ??= l.secret || l.codes ? 'hier' : 'pm';
   live().forEach(i => C.record(db, i)); render();
   if (db.settings.autoRefresh === 'ja' && (!db.settings.lastRefresh || Date.now() - Date.parse(db.settings.lastRefresh) > 6 * 3600e3)) refresh(true);
 }
