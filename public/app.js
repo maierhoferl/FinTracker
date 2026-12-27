@@ -20,6 +20,10 @@ const day = d => d ? new Date(d.length === 10 ? d + 'T12:00:00' : d).toLocaleDat
 const personName = id => id === 'all' ? 'Gemeinsam' : C.personOf(db, id)?.name || 'Nicht zugeordnet';
 const item = id => db.items.find(i => i.id === id);
 const live = () => db.items.filter(i => C.isOpen(i));
+// Laufende Zahlungen haben keinen Vermögenswert und gehören auf die Seite „Ein- und Ausgaben“.
+const isFlow = type => type === 'einkommen' || type === 'ausgabe';
+const homeOf = it => isFlow(it.type) ? 'einkommen' : 'vermoegen';
+const closedList = (l, title) => l.length ? `<details class="panel"><summary>${title} (${l.length})</summary>${l.map(i => `<p><a href="#item/${i.id}">${esc(i.name)}</a>, seit ${day(i.closed)}</p>`).join('')}</details>` : '';
 const counted = () => db.items.filter(i => C.counts(db, i));
 
 /* ---------- Server ---------- */
@@ -270,15 +274,15 @@ const PAGES = {
 
   vermoegen() {
     const row = (it, child) => {
-      const x = C.value(db, it), b = x && C.conv(db, x.v, x.c), flow = !x && (it.amount || 0) * (it.perYear || 0), nc = it.comments.length;
-      return `<tr class="${child ? 'child' : ''}"><td><a href="#item/${it.id}">${esc(it.name)}</a><small>${[it.inst, personName(it.owner), nc && `${nc} ${nc > 1 ? 'Kommentare' : 'Kommentar'}`].filter(Boolean).map(esc).join(', ')}</small></td><td><small>${esc(sourceNote(it))}${x && !C.counts(db, it) ? '<br>nicht im Nettovermögen' : ''}</small></td>
-      <td class="n">${x ? (x.c !== db.settings.base ? money(x.v, x.c) : '') : `${it.perYear || 0} × ${money(it.amount || 0, it.ccy)}`}</td><td class="n">${it.type === 'versicherung' && !x.v ? (it.deathSum ? `${money(it.deathSum, it.ccy)}<small>im Todesfall</small>` : '') : x ? money(b) : money(C.conv(db, flow, it.ccy)) + '<small>pro Jahr</small>'}</td></tr>`;
+      const x = C.value(db, it), b = C.conv(db, x.v, x.c), nc = it.comments.length;
+      return `<tr class="${child ? 'child' : ''}"><td><a href="#item/${it.id}">${esc(it.name)}</a><small>${[it.inst, personName(it.owner), nc && `${nc} ${nc > 1 ? 'Kommentare' : 'Kommentar'}`].filter(Boolean).map(esc).join(', ')}</small></td><td><small>${esc(sourceNote(it))}${!C.counts(db, it) ? '<br>nicht im Nettovermögen' : ''}</small></td>
+      <td class="n">${x.c !== db.settings.base ? money(x.v, x.c) : ''}</td><td class="n">${it.type === 'versicherung' && !x.v ? (it.deathSum ? `${money(it.deathSum, it.ccy)}<small>im Todesfall</small>` : '') : money(b)}</td></tr>`;
     };
     const table = rows => `<div class="scroll"><table><thead><tr><th>Bezeichnung</th><th>Stand</th><th class="n">Eigene Währung</th><th class="n">In ${db.settings.base}</th></tr></thead><tbody>${rows}</tbody></table></div>`;
     const by = t => live().filter(i => i.type === t);
-    const closed = db.items.filter(i => !C.isOpen(i));
+    const closed = db.items.filter(i => !C.isOpen(i) && !isFlow(i.type));
     return `<div class="head row spread"><h1>Vermögen und Verträge</h1><div class="row"><button data-act="quick">Kontostände eintragen</button>${refreshBtn()}<button class="primary" data-act="add">Hinzufügen</button></div></div>
-    ${Object.entries(TYPES).filter(([t]) => t !== 'wertpapier').map(([t, T]) => {
+    ${Object.entries(TYPES).filter(([t]) => t !== 'wertpapier' && !isFlow(t)).map(([t, T]) => {
       let list = by(t), rows;
       if (t === 'depot') {
         const w = by('wertpapier'), orphan = w.filter(x => !list.some(d => d.id === x.depot));
@@ -287,13 +291,13 @@ const PAGES = {
         list = [...list, ...w];
       } else rows = list.map(i => row(i)).join('');
       return list.length ? `<section class="panel"><div class="row spread"><h2>${T.many}</h2><button class="link" data-act="new" data-type="${t === 'depot' ? 'wertpapier' : t}">${t === 'depot' ? 'Wertpapier' : T.one} hinzufügen</button></div>${table(rows)}</section>` : '';
-    }).join('') || `<section class="panel"><h2>Noch nichts erfasst</h2>${picker()}</section>`}
-    ${closed.length ? `<details class="panel"><summary>Verkauft oder geschlossen (${closed.length})</summary>${closed.map(i => `<p><a href="#item/${i.id}">${esc(i.name)}</a>, seit ${day(i.closed)}</p>`).join('')}</details>` : ''}`;
+    }).join('') || `<section class="panel"><h2>Noch nichts erfasst</h2>${picker(t => !isFlow(t))}</section>`}
+    ${closedList(closed, 'Verkauft oder geschlossen')}`;
   },
 
   item(id) {
     const it = item(id); if (!it) return '<h1>Nicht gefunden</h1><p><a href="#vermoegen">Zur Vermögensliste</a></p>';
-    const T = TYPES[it.type], x = C.value(db, it), facts = [];
+    const T = TYPES[it.type], x = C.value(db, it), facts = [], flow = isFlow(it.type);
     const fact = (l, v) => facts.push(`<dt>${esc(l)}</dt><dd>${v}</dd>`);
     if (it.type === 'wertpapier' && it.cost && it.kind !== 'anleihe' && it.kind !== 'option' && it.price != null) { const g = (it.price - it.cost) * (it.qty || 0); fact('Kursgewinn seit Kauf', `${signed(g)} ${esc(it.ccy)} (${nf((it.price / it.cost - 1) * 100, 1)} %)`); }
     if (it.type === 'immobilie') {
@@ -309,9 +313,9 @@ const PAGES = {
       if (p.annual) { fact('Erwartete Jahresrente brutto', money(p.annual, it.ccy)); fact('Pro Auszahlung', `${p.payments} × ${money(p.monthly, it.ccy)}`); }
     }
     const f = T.f.filter(f => f.k && f.k !== 'name' && f.k !== 'preset' && (!f.w || f.w(it)) && display(f, it[f.k]) !== '');
-    return `<div class="head"><p><a href="#vermoegen">Zur Vermögensliste</a></p><div class="row spread"><h1>${esc(it.name)}</h1><div class="row"><button class="primary" data-act="edit" data-id="${id}">Bearbeiten</button>
-      ${it.closed ? `<button data-act="reopen" data-id="${id}">Wieder öffnen</button>` : `<button data-act="close" data-id="${id}">Verkauft / geschlossen</button>`}<button class="danger" data-act="delete" data-id="${id}">Löschen</button></div></div></div>
-    ${it.closed ? `<div class="warn">Seit ${day(it.closed)} nicht mehr im Vermögen. Der Verlauf davor bleibt in der Analyse.</div>` : ''}
+    return `<div class="head"><p><a href="#${homeOf(it)}">${flow ? 'Zu Ein- und Ausgaben' : 'Zur Vermögensliste'}</a></p><div class="row spread"><h1>${esc(it.name)}</h1><div class="row"><button class="primary" data-act="edit" data-id="${id}">Bearbeiten</button>
+      ${it.closed ? `<button data-act="reopen" data-id="${id}">Wieder öffnen</button>` : `<button data-act="close" data-id="${id}">${flow ? 'Beenden' : 'Verkauft / geschlossen'}</button>`}<button class="danger" data-act="delete" data-id="${id}">Löschen</button></div></div></div>
+    ${it.closed ? `<div class="warn">Seit ${day(it.closed)} ${flow ? 'beendet. Zählt nicht mehr zu den Ein- und Ausgaben.' : 'nicht mehr im Vermögen. Der Verlauf davor bleibt in der Analyse.'}</div>` : ''}
     ${x ? `<section class="panel"><div class="net">${money(x.v, x.c)}</div><p class="muted">${x.c !== db.settings.base ? money(C.conv(db, x.v, x.c)) + '. ' : ''}${esc(sourceNote(it))}</p></section>` : ''}
     <div class="cols"><section class="panel"><h2>Details</h2><dl>${facts.join('')}${f.map(f => `<dt>${esc(f.l)}</dt><dd>${esc(display(f, it[f.k]))}</dd>`).join('')}</dl></section>
     <div><section class="panel"><div class="row spread"><h2>Kommentare</h2><button data-act="comment" data-id="${id}">Kommentar schreiben</button></div>
@@ -324,13 +328,18 @@ const PAGES = {
   einkommen() {
     const cf = C.cashflow(db), pens = live().filter(i => i.type === 'pension').map(i => ({ i, p: C.pension(db, i) }));
     const tbl = (rows, sum) => `<div class="scroll"><table><tbody>${rows.map(r => `<tr><td><a href="#item/${r.id}">${esc(r.name)}</a><small>${esc(r.label)}</small></td><td class="n">${money(r.base)}</td></tr>`).join('')}</tbody><tfoot><tr><td>Summe</td><td class="n">${money(sum)}</td></tr></tfoot></table></div>`;
+    // Künftige, abgelaufene oder leere Posten fehlen in der Jahresrechnung, müssen aber auffindbar bleiben.
+    const idle = live().filter(i => isFlow(i.type) && !cf.rows.some(r => r.id === i.id));
+    const why = i => i.start > today() ? `ab ${day(i.start)}` : i.end && i.end < today() ? `bis ${day(i.end)}` : 'Betrag oder Zahlungen pro Jahr fehlen';
     const annual = pens.reduce((s, { i, p }) => s + (p.annual ? C.conv(db, p.annual, i.ccy) : 0), 0), lump = pens.filter(({ p }) => p.projected && !p.annual).reduce((s, { i, p }) => s + C.conv(db, p.projected, i.ccy), 0);
-    return `<div class="head row spread"><h1>Einkommen und Pension</h1><div class="row"><button data-act="new" data-type="einkommen">Einkommen hinzufügen</button><button data-act="new" data-type="ausgabe">Fixkosten hinzufügen</button><button data-act="new" data-type="pension">Pension hinzufügen</button></div></div>
+    return `<div class="head row spread"><h1>Ein- und Ausgaben</h1><div class="row"><button data-act="new" data-type="einkommen">Einkommen hinzufügen</button><button data-act="new" data-type="ausgabe">Fixkosten hinzufügen</button><button data-act="new" data-type="pension">Pension hinzufügen</button></div></div>
     <div class="cols"><section class="panel"><h2>Einnahmen pro Jahr</h2>${tbl(cf.rows.filter(r => r.amount > 0), cf.income)}</section><section class="panel"><h2>Ausgaben und Tilgung pro Jahr</h2>${tbl(cf.rows.filter(r => r.amount < 0), cf.costs)}</section></div>
+    ${idle.length ? `<section class="panel"><h2>Derzeit nicht mitgezählt</h2>${idle.map(i => `<p><a href="#item/${i.id}">${esc(i.name)}</a>, ${TYPES[i.type].one}, ${why(i)}</p>`).join('')}</section>` : ''}
     <section class="panel"><h2>Im Ruhestand</h2>${pens.length ? `<div class="scroll"><table><thead><tr><th>Zusage</th><th>Beginn</th><th class="n">Kapital dann</th><th class="n">Rente pro Jahr</th><th class="n">In ${db.settings.base} pro Jahr</th></tr></thead><tbody>
       ${pens.map(({ i, p }) => `<tr><td><a href="#item/${i.id}">${esc(i.name)}</a><small>${esc(personName(i.owner))}</small></td><td>${day(p.start) || 'Geburtsdatum fehlt'}</td><td class="n">${p.projected ? money(p.projected, i.ccy) : ''}</td><td class="n">${p.annual ? money(p.annual, i.ccy) : ''}</td><td class="n">${p.annual ? money(C.conv(db, p.annual, i.ccy)) : ''}</td></tr>`).join('')}
       </tbody><tfoot><tr><td colspan="4">Renten, wenn alle laufen${lump ? `; zusätzlich ${money(lump)} Kapital` : ''}</td><td class="n">${money(annual)}</td></tr></tfoot></table></div>
-      <p class="muted">Brutto, zu heutigen Wechselkursen. Hochrechnung mit den Annahmen je Zusage, keine Auskunft der Kassen. Kapitalbezug und Rente schließen sich bei der Pensionskasse meist gegenseitig aus.</p>` : '<p class="muted">Noch keine Pensionszusage erfasst.</p>'}</section>`;
+      <p class="muted">Brutto, zu heutigen Wechselkursen. Hochrechnung mit den Annahmen je Zusage, keine Auskunft der Kassen. Kapitalbezug und Rente schließen sich bei der Pensionskasse meist gegenseitig aus.</p>` : '<p class="muted">Noch keine Pensionszusage erfasst.</p>'}</section>
+    ${closedList(db.items.filter(i => !C.isOpen(i) && isFlow(i.type)), 'Beendet')}`;
   },
 
   analyse() {
@@ -417,7 +426,7 @@ function webLink(u) {
   try { const x = new URL(/^[a-z][a-z0-9+.-]*:/i.test(u) && !/^[^/]*:\d/.test(u) ? u : 'https://' + u); if (/^https?:$/.test(x.protocol)) return `<a href="${esc(x.href)}" target="_blank" rel="noopener noreferrer">${esc(u)}</a>`; } catch { /* als Text zeigen */ }
   return esc(u);
 }
-const picker = () => `<div class="pick">${Object.entries(TYPES).map(([t, T]) => `<button type="button" data-act="new" data-type="${t}">${T.one}</button>`).join('')}</div>`;
+const picker = (keep = () => true) => `<div class="pick">${Object.entries(TYPES).filter(([t]) => keep(t)).map(([t, T]) => `<button type="button" data-act="new" data-type="${t}">${T.one}</button>`).join('')}</div>`;
 const range = first => { const m = { '1M': 30, '3M': 91, '1J': 365, '3J': 1096 }[view.range], from = m && C.addDays(today(), -m); return [from && from > first ? from : first, today()]; };
 const inScope = items => view.scope === 'all' ? items : items.filter(i => i.id === view.scope || C.CLASS_OF[i.type] === view.scope);
 
@@ -430,12 +439,12 @@ function drawCharts() {
   chart(el, { dates, series: [{ name, color: color(CLASSES[view.scope] ? view.scope : C.CLASS_OF[item(view.scope)?.type] || 'konto'), v: sums(scoped) }], format: fmt, label: `Entwicklung ${name}` });
   if (view.scope === 'all') chart($('#stack'), { dates, stacked: true, format: fmt, label: 'Zusammensetzung nach Klasse', series: Object.entries(CLASSES).map(([k, l]) => ({ k, l, i: items.filter(i => C.CLASS_OF[i.type] === k) })).filter(s => s.i.length).map(s => ({ name: s.l, color: color(s.k), v: sums(s.i) })) });
 }
-const NAV = [['uebersicht', 'Übersicht'], ['vermoegen', 'Vermögen'], ['einkommen', 'Einkommen'], ['analyse', 'Analyse'], ['dokumente', 'Dokumente'], ['passwoerter', 'Passwörter'], ['notfall', 'Notfall'], ['einstellungen', 'Einstellungen']];
+const NAV = [['uebersicht', 'Übersicht'], ['vermoegen', 'Vermögen'], ['einkommen', 'Ein- und Ausgaben'], ['analyse', 'Analyse'], ['dokumente', 'Dokumente'], ['passwoerter', 'Passwörter'], ['notfall', 'Notfall'], ['einstellungen', 'Einstellungen']];
 let shown;
 function render() {
   if (!db) return;
   const [p, id] = location.hash.slice(1).split('/'), page = Object.hasOwn(PAGES, p) ? p : 'uebersicht';
-  const cur = page === 'item' ? 'vermoegen' : page;
+  const cur = page === 'item' ? (item(id) ? homeOf(item(id)) : 'vermoegen') : page;
   const fail = $('#savefail')?.outerHTML || '';
   app.innerHTML = `<div class="shell"><nav aria-label="Hauptmenü"><div class="brand">FinTracker</div>${NAV.map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<button class="push" data-act="lock">Sperren</button></nav><main>${fail}${PAGES[page](id)}</main></div>`;
   if (page === 'analyse') drawCharts();
@@ -499,14 +508,14 @@ const ACT = {
   }, { saveLabel: 'Drucken', intro: '<p class="muted">Druckt eine Seite. Passwörter kommen nur auf das Papier und werden hier nicht gespeichert. Wer das Blatt hat, kommt an alle Daten: nicht als PDF ablegen und sicher verwahren.</p>' }),
   refresh: () => refresh(), quick: quickUpdate, print: () => print(), reload: () => { dirty = 0; location.reload(); }, retry: () => save(), cancel: cancelForm,
   lock: async () => { await queue; if (!dirty || confirm('Es gibt nicht gespeicherte Änderungen. Trotzdem sperren?')) { dirty = 0; location.reload(); } },
-  add() { form = null; dlg.innerHTML = `<form><h2>Was möchtest du hinzufügen?</h2>${picker()}<div class="actions"><button type="button" data-act="cancel">Abbrechen</button></div></form>`; if (!dlg.open) dlg.showModal(); },
+  add() { form = null; dlg.innerHTML = `<form><h2>Was möchtest du hinzufügen?</h2>${picker(t => !isFlow(t))}<div class="actions"><button type="button" data-act="cancel">Abbrechen</button></div></form>`; if (!dlg.open) dlg.showModal(); },
   new: b => editItem(b.type), edit: b => editItem(item(b.id).type, item(b.id)),
-  close: b => openForm('Verkauft oder geschlossen', [{ k: 'closed', l: 'Seit wann?', t: 'date', req: true }], { closed: today() }, d => {
+  close: b => openForm(isFlow(item(b.id).type) ? 'Beenden' : 'Verkauft oder geschlossen', [{ k: 'closed', l: 'Seit wann?', t: 'date', req: true }], { closed: today() }, d => {
     if (d.closed > today()) return 'Das Datum darf nicht in der Zukunft liegen.';
     item(b.id).closed = d.closed; log(item(b.id), `Geschlossen per ${day(d.closed)}`); commit();
-  }, { intro: '<p class="muted">Der bisherige Verlauf bleibt in der Analyse sichtbar.</p>' }),
+  }, { intro: isFlow(item(b.id).type) ? '' : '<p class="muted">Der bisherige Verlauf bleibt in der Analyse sichtbar.</p>' }),
   reopen: b => { const i = item(b.id); delete i.closed; log(i, 'Wieder geöffnet'); C.record(db, i); commit(); },
-  delete: b => { const i = item(b.id); if (!confirm(`„${i.name}“ samt Verlauf, Kommentaren und Dokumenten endgültig löschen? Bei Verkauf besser „Verkauft / geschlossen“ wählen.`)) return; log(i, 'Gelöscht'); db.items = db.items.filter(x => x !== i); if (view.scope === i.id) view.scope = 'all'; const done = dropDocs(docsOf(i.id)); location.hash = '#vermoegen'; return done; },
+  delete: b => { const i = item(b.id); if (!confirm(`„${i.name}“ samt Verlauf, Kommentaren und Dokumenten endgültig löschen? ${isFlow(i.type) ? 'Falls nur ausgelaufen, besser „Beenden“ wählen.' : 'Bei Verkauf besser „Verkauft / geschlossen“ wählen.'}`)) return; log(i, 'Gelöscht'); db.items = db.items.filter(x => x !== i); if (view.scope === i.id) view.scope = 'all'; const done = dropDocs(docsOf(i.id)); location.hash = '#' + homeOf(i); return done; },
   comment: b => openForm('Kommentar', [{ k: 't', l: 'Kommentar', t: 'area' }], {}, d => { if (!d.t) return 'Bitte Text eingeben.'; item(b.id).comments.push({ d: new Date().toISOString(), t: d.t }); commit(); }),
   delcomment: b => { if (confirm('Kommentar löschen?')) { item(b.id).comments.splice(+b.i, 1); commit(); } },
   history: b => {
