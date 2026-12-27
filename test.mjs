@@ -20,6 +20,14 @@ assert.ok(Number.isNaN(C.conv(db, 1, 'XXX')));
 near(C.value(db, { type: 'wertpapier', qty: 10, price: 5, ccy: 'USD' }).v, 50);
 near(C.value(db, { type: 'wertpapier', kind: 'anleihe', qty: 10000, price: 98, ccy: 'CHF' }).v, 9800);
 near(C.value(db, { type: 'wertpapier', kind: 'option', qty: 10, price: 90, strike: 100, ccy: 'USD' }).v, 0);
+// Optionen: gesperrt zählt nicht, danach abzüglich Steuer
+const op = { type: 'wertpapier', kind: 'option', qty: 10, price: 150, strike: 100, vest: '2026-06-01', ccy: 'USD' }, taxed = { ...db, settings: { ...db.settings, optionTax: 40 } };
+assert.deepEqual(C.value(taxed, op, '2026-05-31'), { v: 0, c: 'USD', q: 0 });
+near(C.value(taxed, op, '2026-06-01').v, 300); near(C.value(taxed, { ...op, vest: '' }).v, 300); near(C.value(db, op, '2026-06-01').v, 500);
+assert.deepEqual(C.option(taxed, op, '2026-05-31'), { locked: true, gross: 500, tax: 200, net: 300 });
+near(C.value(taxed, { ...op, kind: 'rsu' }, '2026-05-31').v, 1500);
+const freed = C.change(db, { type: 'wertpapier', kind: 'option', history: [{ d: '2026-01-01', v: 0, c: 'CHF', q: 0 }, { d: '2026-06-01', v: 300, c: 'CHF', q: 10 }] }, '2026-01-01', '2026-06-01');
+near(freed.flow, 300); near(freed.perf, 0);
 assert.ok(Number.isNaN(C.value(db, { type: 'wertpapier', qty: 1, price: null }).v));
 near(C.value(db, { type: 'wertgegenstand', valuation: 'metall', metal: 'XAU', fine: 10, qty: 2, premium: 5 }).v, 2100);
 near(C.value(db, { type: 'immobilie', value: 1e6, asof: '2024-02-10', region: 'GE', kind: 'wohnung', share: 50, ccy: 'CHF' }).v, 550000);

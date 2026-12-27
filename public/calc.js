@@ -79,6 +79,14 @@ export const hpiKey = it => it.region && it.region !== 'none' ? `${it.region}-${
 // ponytail: lineare Tilgung pro Tag statt echter Raten; Annuitätenplan ergänzen, falls es genauer sein muss
 export const debtBalance = (it, d = today()) => Math.max(0, n(it.balance) - n(it.amort) * Math.max(0, it.asof ? yearsBetween(it.asof, d) : 0));
 
+/* ---------- Mitarbeiteroptionen ---------- */
+// Vor „Ausübbar ab“ gesperrt. Der Gewinn bei Ausübung ist in der Schweiz voll als Einkommen steuerbar.
+// ponytail: ein Steuersatz für alle Optionen; pro Person führen, falls die Sätze abweichen
+export function option(db, it, d = today()) {
+  const gross = n(it.qty) * Math.max(0, (it.price == null ? NaN : +it.price) - n(it.strike)), tax = gross * n(db.settings.optionTax) / 100;
+  return { locked: !!it.vest && it.vest > d, gross, tax, net: gross - tax };
+}
+
 /* ---------- Wert einer Anlage ---------- */
 // → { v: Betrag, c: Währung, q?: Stückzahl } oder null, wenn der Typ keinen Vermögenswert hat
 export function value(db, it, d = today()) {
@@ -90,7 +98,7 @@ export function value(db, it, d = today()) {
       const q = n(it.qty), p = it.price == null ? NaN : +it.price;
       if (!q) return { v: 0, c, q };
       if (it.kind === 'anleihe') return { v: q * p / 100, c, q };
-      if (it.kind === 'option') return { v: q * Math.max(0, p - n(it.strike)), c, q };
+      if (it.kind === 'option') { const o = option(db, it, d); return o.locked ? { v: 0, c, q: 0 } : { v: o.net, c, q }; }
       return { v: q * p, c, q };
     }
     case 'wertgegenstand': {
@@ -156,6 +164,7 @@ export function change(db, it, d1, d2) {
   out.fx = conv(db, a.v, a.c, base, d2) - v1;
   const diff = x => conv(db, x, b.c, base, d2);
   if (['konto', 'depot', 'schuld'].includes(it.type)) out.flow = diff(b.v - a.v);
+  else if (it.kind === 'option' && !a.q !== !b.q) out.flow = diff(b.v - a.v); // Frei geworden oder gesperrt ist kein Kursgewinn
   else if (a.q && b.q) { out.flow = diff((b.q - a.q) * (b.v / b.q)); out.perf = diff(a.q * (b.v / b.q - a.v / a.q)); }
   else out.perf = diff(b.v - a.v);
   return out;

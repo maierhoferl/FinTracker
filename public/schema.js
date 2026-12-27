@@ -44,7 +44,7 @@ export const TYPES = {
     { k: 'ref', l: 'ISIN' }, { k: 'depot', l: 'Depot', t: 'ref' }, owner, ccy,
     num('qty', 'Stückzahl', 'Bei Anleihen: Nennwert'), num('price', 'Aktueller Kurs', 'Mit Börsensymbol automatisch. Bei Anleihen: Kurs in %'),
     num('cost', 'Einstandskurs pro Stück'), num('dividend', 'Ausschüttung pro Stück und Jahr'), num('ter', 'Laufende Kosten (TER) in %', '', is('kind', 'etf', 'fonds')),
-    num('strike', 'Ausübungspreis', '', is('kind', 'option')), date('vest', 'Ausübbar / frei ab', 'Wird frei', '', is('kind', 'option', 'rsu')),
+    num('strike', 'Ausübungspreis', '', is('kind', 'option')), date('vest', 'Ausübbar / frei ab', 'Wird frei', 'Optionen zählen erst ab diesem Tag zum Vermögen. Leer: bereits ausübbar.', is('kind', 'option', 'rsu')),
     date('due', 'Verfall / Fälligkeit', 'Verfällt oder wird fällig', '', is('kind', 'option', 'anleihe')), ...family] },
   immobilie: { one: 'Immobilie', many: 'Immobilien', f: [
     name, { k: 'usage', l: 'Nutzung', t: 'sel', o: opt({ selbst: 'Selbstbewohnt', vermietet: 'Vermietet', ferien: 'Ferienimmobilie', andere: 'Grundstück / anderes' }) },

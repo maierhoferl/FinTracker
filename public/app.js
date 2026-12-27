@@ -250,7 +250,12 @@ function quickUpdate() {
 }
 
 /* ---------- Seiten ---------- */
+const optionTaxNote = () => db.settings.optionTax == null ? 'vor Steuern, Steuersatz in den Einstellungen fehlt' : `nach ${nf(db.settings.optionTax, 1)} % Steuern`;
 const sourceNote = it => {
+  if (it.type === 'wertpapier' && it.kind === 'option') return C.option(db, it).locked ? `Gesperrt bis ${day(it.vest)}, zählt nicht zum Vermögen` : `${priceNote(it)}, ${optionTaxNote()}`;
+  return priceNote(it);
+};
+const priceNote = it => {
   if (it.type === 'wertpapier' && it.symbol) return it.priceTime ? `Kurs vom ${day(it.priceTime)}` : 'Kurs noch nicht abgerufen';
   if (it.type === 'wertgegenstand' && it.valuation === 'metall') return db.metals[it.metal] ? `Metallkurs vom ${day(db.metals[it.metal].time)}` : 'Metallkurs fehlt';
   if (C.hpiKey(it) && it.type === 'immobilie') { const s = db.hpi[C.hpiKey(it)]; return s ? `Schätzung, Index bis ${Object.keys(s).sort().at(-1)}` : 'Index fehlt'; }
@@ -318,6 +323,12 @@ const PAGES = {
     const T = TYPES[it.type], x = C.value(db, it), facts = [], flow = isFlow(it.type), login = loginOf(it), holder = item(it.depot) || it;
     const fact = (l, v) => facts.push(`<dt>${esc(l)}</dt><dd>${v}</dd>`);
     if (it.type === 'wertpapier' && it.cost && it.kind !== 'anleihe' && it.kind !== 'option' && it.price != null) { const g = (it.price - it.cost) * (it.qty || 0); fact('Kursgewinn seit Kauf', `${signed(g)} ${esc(it.ccy)} (${nf((it.price / it.cost - 1) * 100, 1)} %)`); }
+    if (it.type === 'wertpapier' && it.kind === 'option') {
+      const o = C.option(db, it);
+      fact(o.locked ? 'Gewinn bei heutigem Kurs, gesperrt' : 'Gewinn bei Ausübung heute', money(o.gross, it.ccy));
+      if (db.settings.optionTax == null) fact('Steuern', 'Steuersatz fehlt (Einstellungen, Berechnung)');
+      else { fact(`Steuern (${nf(db.settings.optionTax, 1)} %)`, money(-o.tax, it.ccy)); fact('Gewinn nach Steuern', money(o.net, it.ccy)); }
+    }
     if (it.type === 'immobilie') {
       const f = C.hpiFactor(db.hpi[C.hpiKey(it)], it.asof), debt = C.total(db, db.items.filter(d => d.type === 'schuld' && d.property === it.id)).sum;
       if (f !== 1) fact('Marktentwicklung seit Bewertung', `${nf((f - 1) * 100, 1)} %`);
@@ -437,7 +448,7 @@ const PAGES = {
     const s = db.settings;
     return `<div class="head"><h1>Einstellungen</h1></div>
     <section class="panel"><div class="row spread"><h2>Familie</h2><button data-act="person">Person hinzufügen</button></div><table><tbody>${db.persons.map(p => `<tr><td>${esc(p.name)}${p.id === s.mainPerson ? '<small>Kümmert sich um die Finanzen</small>' : ''}</td><td>${day(p.birth) || 'Geburtsdatum fehlt'}</td><td class="n"><button class="link" data-act="person" data-id="${p.id}">Ändern</button>${p.id === s.mainPerson ? '' : `<button class="link" data-act="delperson" data-id="${p.id}">Löschen</button>`}</td></tr>`).join('')}</tbody></table></section>
-    <section class="panel"><div class="row spread"><h2>Berechnung</h2><button data-act="settings">Ändern</button></div><dl><dt>Basiswährung</dt><dd>${s.base}</dd><dt>Nettovermögen</dt><dd>${pensionNote()}</dd><dt>Barwert der Renten</dt><dd>${s.discount} % Abzinsung, bis Alter ${s.lifeAge}</dd><dt>Kurse beim Öffnen holen</dt><dd>${s.autoRefresh === 'ja' ? 'Ja' : 'Nein'}</dd><dt>Automatisch sperren</dt><dd>nach ${s.lockMin} Minuten</dd></dl></section>
+    <section class="panel"><div class="row spread"><h2>Berechnung</h2><button data-act="settings">Ändern</button></div><dl><dt>Basiswährung</dt><dd>${s.base}</dd><dt>Nettovermögen</dt><dd>${pensionNote()}</dd><dt>Barwert der Renten</dt><dd>${s.discount} % Abzinsung, bis Alter ${s.lifeAge}</dd><dt>Steuersatz auf Optionen</dt><dd>${s.optionTax == null ? 'Noch offen, Optionen zählen vor Steuern' : `${nf(s.optionTax, 1)} %`}</dd><dt>Kurse beim Öffnen holen</dt><dd>${s.autoRefresh === 'ja' ? 'Ja' : 'Nein'}</dd><dt>Automatisch sperren</dt><dd>nach ${s.lockMin} Minuten</dd></dl></section>
     <section class="panel"><h2>Sicherung</h2><p>Die Daten liegen verschlüsselt im Ordner <code>data</code> von FinTracker. Die Sicherung enthält auch alle Dokumente. Eine Kopie auf einem USB-Stick schützt vor Geräteverlust.</p><div class="row"><button class="primary" data-act="backup">Verschlüsselte Sicherung herunterladen</button><button data-act="restore">Sicherung einspielen</button><button data-act="password">Passwort ändern</button><button data-act="plain">Unverschlüsselt exportieren</button></div></section>
     <section class="panel"><h2>Was geht ins Internet?</h2><p>Nur Kursabfragen: Börsensymbole und Suchtext an Yahoo Finance, Metall an gold-api.com, Datum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen, Kommentare, Dokumente und Passwörter verlassen dieses Gerät nie.</p></section>`;
   },
@@ -551,7 +562,7 @@ const ACT = {
   delcomment: b => { if (confirm('Kommentar löschen?')) { item(b.id).comments.splice(+b.i, 1); commit(); } },
   history: b => {
     const i = item(b.id), x = C.value(db, i);
-    openForm(`Früherer Wert: ${i.name}`, [{ k: 'd', l: 'Datum', t: 'date', req: true }, { k: 'v', l: `Gesamtwert in ${x.c}`, t: 'num', req: true, h: i.type === 'schuld' ? 'Restschuld als positive Zahl' : '' }, ...('q' in x ? [{ k: 'q', l: 'Stückzahl damals', t: 'num', req: true }] : [])], 'q' in x ? { q: x.q } : {}, async d => {
+    openForm(`Früherer Wert: ${i.name}`, [{ k: 'd', l: 'Datum', t: 'date', req: true }, { k: 'v', l: `Gesamtwert in ${x.c}`, t: 'num', req: true, h: i.type === 'schuld' ? 'Restschuld als positive Zahl' : '' }, ...('q' in x ? [{ k: 'q', l: 'Stückzahl damals', t: 'num', req: true }] : [])], 'q' in x ? { q: x.q || i.qty } : {}, async d => {
       if (d.d >= today()) return 'Bitte ein Datum in der Vergangenheit wählen. Den heutigen Wert über „Bearbeiten“ ändern.';
       if (!db.fx[d.d]) storeFx(d.d, (await api('fx?date=' + d.d)).body.rates);
       C.setHistory(i, { d: d.d, v: i.type === 'schuld' ? -Math.abs(d.v) : d.v, c: x.c, ...('q' in x ? { q: d.q } : {}) }); commit();
@@ -600,8 +611,9 @@ const ACT = {
     const yn = [['ja', 'Ja'], ['nein', 'Nein']], s = db.settings;
     openForm('Berechnung', [{ k: 'base', l: 'Basiswährung', t: 'sel', o: ['CHF', 'EUR', 'USD'].map(c => [c, c]) }, { k: 'mainPerson', l: 'Wer kümmert sich um die Finanzen?', t: 'sel', o: db.persons.map(p => [p.id, p.name]) },
       { k: 'cap', l: 'Vorsorgekapital mitzählen', t: 'sel', o: yn }, { k: 'ann', l: 'Barwert künftiger Renten mitzählen', t: 'sel', o: yn, h: 'Grobe Schätzung. Die Rente gehört dir nicht als Vermögen.' },
-      { k: 'discount', l: 'Abzinsung der Renten in %', t: 'num', req: true }, { k: 'lifeAge', l: 'Renten rechnen bis Alter', t: 'num', req: true }, { k: 'autoRefresh', l: 'Kurse beim Öffnen holen', t: 'sel', o: yn }, { k: 'lockMin', l: 'Sperren nach Minuten', t: 'num', req: true }],
+      { k: 'discount', l: 'Abzinsung der Renten in %', t: 'num', req: true }, { k: 'lifeAge', l: 'Renten rechnen bis Alter', t: 'num', req: true }, { k: 'optionTax', l: 'Steuersatz auf Optionen in %', t: 'num', h: 'In der Schweiz ist der Gewinn bei Ausübung voll als Einkommen steuerbar. Grenzsteuersatz eintragen, auf Wunsch samt Sozialabgaben.' }, { k: 'autoRefresh', l: 'Kurse beim Öffnen holen', t: 'sel', o: yn }, { k: 'lockMin', l: 'Sperren nach Minuten', t: 'num', req: true }],
       { ...s, cap: s.countCapital ? 'ja' : 'nein', ann: s.countAnnuity ? 'ja' : 'nein' }, ({ cap, ann, ...d }) => {
+        if (d.optionTax != null && !(d.optionTax >= 0 && d.optionTax <= 100)) return 'Steuersatz muss zwischen 0 und 100 liegen.';
         if (!(d.lockMin >= 1)) return 'Sperren nach mindestens 1 Minute.'; if (!(d.discount > -50)) return 'Abzinsung ist zu niedrig.';
         Object.assign(s, d, { countCapital: cap === 'ja', countAnnuity: ann === 'ja' }); live().forEach(i => C.record(db, i)); commit();
       });
