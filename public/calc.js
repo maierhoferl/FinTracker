@@ -34,7 +34,7 @@ export function pensionStart(db, it) {
   const b = personOf(db, it.owner)?.birth;
   return b ? `${+b.slice(0, 4) + 65}${b.slice(4) === '-02-29' ? '-03-01' : b.slice(4)}` : null;
 }
-const CAPITAL_MODELS = ['bvg', 'pg', '3a', 'bvk'];
+const CAPITAL_MODELS = ['bvg', 'firma', '3a', 'bvk'];
 export const pensionKind = it => CAPITAL_MODELS.includes(it.model) && n(it.capital) > 0 ? 'capital' : 'annuity';
 
 // projected: Kapital bei Pensionsbeginn; annual: erwartete Jahresrente; accrued: bereits erworbene Jahresrente
@@ -44,7 +44,7 @@ export function pension(db, it, d = today()) {
   const out = { start, years, projected: 0, annual: 0, accrued: 0, payments: 12 };
   if (CAPITAL_MODELS.includes(it.model)) {
     out.projected = futureValue(n(it.capital), n(it.contrib), n(it.rate), years);
-    if (it.model === 'bvg' || it.model === 'pg') out.annual = n(it.fixedAnnual) || out.projected * n(it.convRate) / 100;
+    if (it.model === 'bvg' || it.model === 'firma') out.annual = n(it.fixedAnnual) || out.projected * n(it.convRate) / 100;
     out.accrued = n(it.fixedAnnual);
   } else if (it.model === 'at') {
     const adj = 1 + n(it.adjust) / 100;

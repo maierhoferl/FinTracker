@@ -2,23 +2,43 @@
 
 Lokale Finanzübersicht für die Familie. Daten liegen verschlüsselt im Ordner `data/` und verlassen dieses Gerät nicht.
 
+## Für welche Länder?
+
+FinTracker funktioniert in allen Ländern: Konten, Wertpapiere, Immobilien, Kredite, Renten, Versicherungen, Dokumente, Zugänge und die Notfallmappe sind nicht an ein Land gebunden. Einträge sind in 15 Währungen möglich, die Gesamtübersicht in CHF, EUR oder USD. Die Oberfläche ist auf Deutsch.
+
+Zusätzlich gibt es Funktionen speziell für die Schweiz und Österreich:
+
+- **Schweiz:** AHV, Pensionskasse (2. Säule), Säule 3a, Immobilienwerte nach SNB-Preisindex
+- **Österreich:** Pensionskonto, Vorsorgekasse (Abfertigung neu), Immobilienwerte nach Eurostat-Preisindex
+- **Notfall-Checkliste:** Die Vorlage nennt Stellen und Fristen für Genf und Österreich. In anderen Ländern und Kantonen die Schritte anpassen.
+
+Überall sonst: bei Pensionen „Andere Rente“ und bei Immobilien „Nicht fortschreiben“ wählen.
+
 ## Starten
 
-- **Windows:** `start.bat` doppelklicken.
-- **Mac:** `start.command` doppelklicken.
+Von GitHub geladen, braucht FinTracker Node.js 22 oder neuer. Es liegt nicht im Repository.
 
-Node.js liegt in `runtime/` bei, es muss nichts installiert werden. Ausnahme: Macs mit Intel-Chip brauchen Node.js 22 oder neuer von https://nodejs.org.
+1. Node.js von https://nodejs.org installieren.
+2. Auf GitHub „Code“ → „Download ZIP“ wählen und entpacken.
+3. Starten:
+   - **Mac:** `start.command` doppelklicken. Der Browser öffnet sich von selbst.
+   - **Windows:** Im FinTracker-Ordner ein Terminal öffnen, `node server.mjs` eingeben und dann http://localhost:4747 im Browser öffnen.
 
-Der Browser öffnet http://localhost:4747. Das Terminalfenster offen lassen, solange die App läuft. Alternativ: `node server.mjs`.
+Das Terminalfenster offen lassen, solange die App läuft.
+
+### Ohne Installation, zum Beispiel für Angehörige
+
+Mit Node.js im Ordner `runtime/` startet FinTracker per Doppelklick auf `start.bat` (Windows) oder `start.command` (Mac mit Apple-Chip), ohne dass etwas installiert werden muss. Macs mit Intel-Chip brauchen immer ein installiertes Node.js.
+
+Dateien von https://nodejs.org/dist/ (zuletzt v26.15.1): `win-x64/node.exe` als `runtime/node.exe`, `bin/node` aus `node-…-darwin-arm64.tar.gz` als `runtime/node-mac-arm64`.
 
 Der ganze Ordner lässt sich auf einen USB-Stick kopieren. Kopien gleichen sich nicht ab: eine als Original festlegen.
-`runtime/` ist nicht in Git. Neu beschaffen von https://nodejs.org/dist/ (zuletzt v26.15.1): `win-x64/node.exe` als `runtime/node.exe`, `bin/node` aus `node-…-darwin-arm64.tar.gz` als `runtime/node-mac-arm64`.
 
 ## Für Angehörige
 
 1. Zuerst die gedruckte Notfallmappe lesen. Sie enthält Schritte, Kontakte und alle Vermögenswerte.
-2. Für die App: `start.bat` (Windows) oder `start.command` (Mac) öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“, Unterlagen unter „Dokumente“.
-3. Anderes Gerät: Diesen Ordner kopieren, starten, „Sicherung einspielen“ wählen und die Sicherungsdatei öffnen.
+2. Für die App auf dem eingerichteten Computer: `start.bat` (Windows) oder `start.command` (Mac) öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“, Unterlagen unter „Dokumente“.
+3. Anderes Gerät: Den ganzen Ordner samt `runtime/` kopieren, starten, „Sicherung einspielen“ wählen und die Sicherungsdatei öffnen.
 
 Ohne Passwort lassen sich die Daten nicht wiederherstellen.
 

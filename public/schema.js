@@ -26,7 +26,7 @@ export const PRESETS = {
 };
 export const METALS = { XAU: 'Gold', XAG: 'Silber', XPT: 'Platin', XPD: 'Palladium' };
 
-const capital = is('model', 'bvg', 'pg', '3a', 'bvk'), fund = is('model', 'bvg', 'pg');
+const capital = is('model', 'bvg', 'firma', '3a', 'bvk'), fund = is('model', 'bvg', 'firma');
 
 export const TYPES = {
   konto: { one: 'Konto', many: 'Konten', f: [
@@ -62,7 +62,7 @@ export const TYPES = {
     num('amort', 'Direkte Tilgung pro Jahr', 'Senkt die Restschuld laufend. Indirekte Amortisation über Säule 3a hier nicht eintragen.'),
     date('due', 'Zinsbindung / Laufzeit bis', 'Verlängern oder ablösen'), ...family] },
   pension: { one: 'Pension / Vorsorge', many: 'Pensionen und Vorsorge', f: [
-    name, { k: 'model', l: 'Modell', t: 'sel', o: opt({ ahv: 'Schweiz, 1. Säule (AHV)', bvg: 'Genf / Schweiz, Pensionskasse (2. Säule)', pg: 'Firmenpension / Pensionszusage', '3a': 'Schweiz, Säule 3a / Freizügigkeit', at: 'Österreich, Pensionskonto (PV)', bvk: 'Österreich, Vorsorgekasse (Abfertigung neu)', rente: 'Andere Rente' }) },
+    name, { k: 'model', l: 'Modell', t: 'sel', o: opt({ ahv: 'Schweiz, 1. Säule (AHV)', bvg: 'Genf / Schweiz, Pensionskasse (2. Säule)', firma: 'Firmenpension / Pensionszusage', '3a': 'Schweiz, Säule 3a / Freizügigkeit', at: 'Österreich, Pensionskonto (PV)', bvk: 'Österreich, Vorsorgekasse (Abfertigung neu)', rente: 'Andere Rente' }) },
     { k: 'inst', l: 'Kasse / Träger' }, { k: 'ref', l: 'Versichertennummer' }, owner, ccy,
     date('start', 'Pensionsbeginn', '', 'Leer: 65. Geburtstag des Inhabers.'),
     num('monthly', 'Erwartete Monatsrente', 'Laut Rentenvorausberechnung. AHV-Maximum ab 2027: 2560 CHF bei voller Beitragsdauer.', is('model', 'ahv', 'rente')),
@@ -71,7 +71,7 @@ export const TYPES = {
     num('contribBase', 'Beitragsgrundlage pro Jahr', 'Künftiges Jahresbrutto in Österreich, davon werden 1,78 % gutgeschrieben. Leer, wenn keine Beiträge mehr fließen.', is('model', 'at')),
     num('adjust', 'Abschlag (−) / Zuschlag (+) in %', '', is('model', 'at')),
     num('capital', 'Aktuelles Kapital', 'Freizügigkeitsleistung laut letztem Ausweis', capital), num('contrib', 'Einzahlung pro Jahr', 'Arbeitnehmer und Arbeitgeber zusammen', capital),
-    num('rate', 'Verzinsung / Aufwertung pro Jahr in %', 'Annahme für die Hochrechnung', is('model', 'bvg', 'pg', '3a', 'bvk', 'at')),
+    num('rate', 'Verzinsung / Aufwertung pro Jahr in %', 'Annahme für die Hochrechnung', is('model', 'bvg', 'firma', '3a', 'bvk', 'at')),
     num('convRate', 'Umwandlungssatz in %', 'Laut Reglement der Kasse', fund),
     num('fixedAnnual', 'Zugesagte Jahresrente', 'Falls eine feste Rente zugesagt ist. Ersetzt die Berechnung aus dem Umwandlungssatz.', fund),
     { sec: 'Leistungen im Todesfall' },

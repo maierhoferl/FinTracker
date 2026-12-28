@@ -668,6 +668,7 @@ setInterval(() => { if (db && !dirty && Date.now() - lastActive > db.settings.lo
 
 function start(r) {
   ({ db, k: key } = r); db.logins ??= []; db.docs ??= []; // ältere Tresore
+  for (const i of db.items) if (i.model === 'pg') i.model = 'firma'; // früherer Schlüssel
   for (const l of db.logins) l.via ??= l.secret || l.codes ? 'hier' : 'pm';
   live().forEach(i => C.record(db, i)); render();
   if (db.settings.autoRefresh === 'ja' && (!db.settings.lastRefresh || Date.now() - Date.parse(db.settings.lastRefresh) > 6 * 3600e3)) refresh(true);
