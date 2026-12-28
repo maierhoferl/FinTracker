@@ -14,7 +14,7 @@ allowed_sender_addresses = ["fintracker@mail.lorenzmaierhofer.com"]
 [[d1_databases]]
 binding = "DB"
 database_name = "fintracker-comments"
-database_id = "REPLACE_WITH_ID_FROM_D1_CREATE"
+database_id = "9c66fde0-4fa2-4e23-a7cc-a4b6621d188c"
 
 [[ratelimits]]
 name = "LIMIT"
