@@ -79,6 +79,6 @@ Amounts, quantities, names, comments, documents and passwords are never sent. If
 
 German source texts serve as translation keys; `public/i18n.js` holds the English and French versions. The tests fail if a translation is missing.
 
-## Lizenz
+## License
 
 [MIT](LICENSE)
