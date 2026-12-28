@@ -1,74 +1,80 @@
 # FinTracker
 
-Lokale Finanzübersicht für die Familie. Daten liegen verschlüsselt im Ordner `data/` und verlassen dieses Gerät nicht.
+Local financial overview for the family. Data is stored encrypted in the `data/` folder and never leaves this device.
 
-## Für welche Länder?
+## Languages
 
-FinTracker funktioniert in allen Ländern: Konten, Wertpapiere, Immobilien, Kredite, Renten, Versicherungen, Dokumente, Zugänge und die Notfallmappe sind nicht an ein Land gebunden. Einträge sind in 15 Währungen möglich, die Gesamtübersicht in CHF, EUR oder USD. Die Oberfläche ist auf Deutsch.
+The interface is available in English, German and French. FinTracker follows the browser language at first (English if it is none of the three). Change it on the lock screen or under “Settings” → “Language”; the choice applies to that browser. Your own entries, and existing change log entries, are not translated.
 
-Zusätzlich gibt es Funktionen speziell für die Schweiz und Österreich:
+## Which countries?
 
-- **Schweiz:** AHV, Pensionskasse (2. Säule), Säule 3a, Immobilienwerte nach SNB-Preisindex
-- **Österreich:** Pensionskonto, Vorsorgekasse (Abfertigung neu), Immobilienwerte nach Eurostat-Preisindex
-- **Notfall-Checkliste:** Die Vorlage nennt Stellen und Fristen für Genf und Österreich. In anderen Ländern und Kantonen die Schritte anpassen.
+FinTracker works in every country: accounts, securities, real estate, loans, pensions, insurance, documents, logins and the emergency folder are not tied to any one country. Entries can be made in 15 currencies, with the overall view in CHF, EUR or USD.
 
-Überall sonst: bei Pensionen „Andere Rente“ und bei Immobilien „Nicht fortschreiben“ wählen.
+There are also features specific to Switzerland and Austria:
 
-## Starten
+- **Switzerland:** AHV (state pension), pension fund (2nd pillar), pillar 3a, property values based on the SNB price index
+- **Austria:** state pension account (Pensionskonto), severance fund (Abfertigung neu), property values based on the Eurostat price index
+- **Emergency checklist:** The template names authorities and deadlines for Geneva and Austria. Adjust the steps for other countries and cantons.
 
-Von GitHub geladen, braucht FinTracker Node.js 22 oder neuer. Es liegt nicht im Repository.
+Everywhere else: choose “Other pension” for pensions and “Do not update” for real estate.
 
-1. Node.js von https://nodejs.org installieren.
-2. Auf GitHub „Code“ → „Download ZIP“ wählen und entpacken.
-3. Starten:
-   - **Mac:** `start.command` doppelklicken. Der Browser öffnet sich von selbst.
-   - **Windows:** Im FinTracker-Ordner ein Terminal öffnen, `node server.mjs` eingeben und dann http://localhost:4747 im Browser öffnen.
+## Getting started
 
-Das Terminalfenster offen lassen, solange die App läuft.
+When downloaded from GitHub, FinTracker needs Node.js 22 or newer, which is not included in the repository.
 
-### Ohne Installation, zum Beispiel für Angehörige
+1. Install Node.js from https://nodejs.org.
+2. On GitHub, choose “Code” → “Download ZIP” and unpack it.
+3. Start it:
+   - **Mac:** Double-click `start.command`. The browser opens by itself.
+   - **Windows:** Open a terminal in the FinTracker folder, enter `node server.mjs`, then open http://localhost:4747 in the browser.
 
-Mit Node.js im Ordner `runtime/` startet FinTracker per Doppelklick auf `start.bat` (Windows) oder `start.command` (Mac mit Apple-Chip), ohne dass etwas installiert werden muss. Macs mit Intel-Chip brauchen immer ein installiertes Node.js.
+Keep the terminal window open while the app is running.
 
-Dateien von https://nodejs.org/dist/ (zuletzt v26.15.1): `win-x64/node.exe` als `runtime/node.exe`, `bin/node` aus `node-…-darwin-arm64.tar.gz` als `runtime/node-mac-arm64`.
+### Without installation, for example for relatives
 
-Der ganze Ordner lässt sich auf einen USB-Stick kopieren. Kopien gleichen sich nicht ab: eine als Original festlegen.
+With Node.js in the `runtime/` folder, FinTracker starts with a double-click on `start.bat` (Windows) or `start.command` (Mac with Apple silicon), with nothing to install. Macs with an Intel chip always need Node.js installed.
 
-## Für Angehörige
+Files from https://nodejs.org/dist/ (most recently v26.15.1): `win-x64/node.exe` as `runtime/node.exe`, `bin/node` from `node-…-darwin-arm64.tar.gz` as `runtime/node-mac-arm64`.
 
-1. Zuerst die gedruckte Notfallmappe lesen. Sie enthält Schritte, Kontakte und alle Vermögenswerte.
-2. Für die App auf dem eingerichteten Computer: `start.bat` (Windows) oder `start.command` (Mac) öffnen, Passwort eingeben, links „Notfall“ wählen. Zugangsdaten stehen unter „Passwörter“, Unterlagen unter „Dokumente“.
-3. Anderes Gerät: Den ganzen Ordner samt `runtime/` kopieren, starten, „Sicherung einspielen“ wählen und die Sicherungsdatei öffnen.
+The whole folder can be copied to a USB stick. Copies do not sync with each other: designate one as the original.
 
-Ohne Passwort lassen sich die Daten nicht wiederherstellen.
+## For relatives
 
-Eine Seite dazu druckt „Notfall“ → „Anleitung zum Einloggen“ (Computer, Ordner, Passwort). Passwörter kommen nur auf das Papier und werden dabei nicht gespeichert.
+1. Read the printed emergency folder first. It contains steps, contacts and all assets.
+2. To use the app on the computer that is already set up: open `start.bat` (Windows) or `start.command` (Mac), enter the password and select “Emergency” on the left. Login details are under “Passwords”, paperwork under “Documents”.
+3. On another device: copy the whole folder including `runtime/`, start it, choose “Restore backup” and open the backup file.
 
-## Dokumente
+Without the password, the data cannot be recovered.
 
-PDFs, Bilder und andere Dateien (bis 49 MB) lassen sich unter „Dokumente“ oder direkt bei einem Konto oder Vertrag ablegen. Jede Datei liegt einzeln verschlüsselt in `data/files/`. PDFs und gängige Bilder öffnen sich in der App, alles andere per Download. Heruntergeladene Kopien sind nicht verschlüsselt.
+“Emergency” → “Login instructions” prints a one-page guide (computer, folder, password). Passwords go only onto the paper and are not stored in the process.
+
+## Documents
+
+PDFs, images and other files (up to 49 MB) can be stored under “Documents” or directly with an account or contract. Each file is encrypted individually in `data/files/`. PDFs and common image formats open in the app, everything else is downloaded. Downloaded copies are not encrypted.
 
 ## Logins
 
-Jedes Konto, jeder Vertrag und jede Zahlung hat einen Abschnitt „Login“ mit Internetadresse und Zugangsdaten. Standard ist der Passwort-Manager (einmal unter „Passwörter“ eintragen), wahlweise speichert FinTracker das Passwort selbst. Einmal eingegeben, erscheint der Zugang beim Eintrag, in den Listen („Anmelden“) und unter „Passwörter“. Wertpapiere übernehmen den Login ihres Depots.
+Every account, contract and payment has a “Login” section with a web address and login details. The default is the password manager (entered once under “Passwords”); alternatively, FinTracker stores the password itself. Once entered, the login appears with the entry, in the lists (“Log in”) and under “Passwords”. Securities use the login of their securities account.
 
-## Sicherung
+## Backup
 
-- Die heruntergeladene Sicherung enthält alle Dokumente. Die Tagesstände in `data/backups/` enthalten nur die Angaben dazu, die Dateien selbst liegen in `data/files/`.
-- Der erste Stand jedes Tages mit Änderungen bleibt in `data/backups/` (90 Stück). Auch diese Dateien lassen sich einspielen.
-- Zusätzlich regelmäßig unter Einstellungen eine verschlüsselte Sicherung auf einen USB-Stick laden.
+- The downloaded backup contains all documents. The daily snapshots in `data/backups/` contain only the information about them; the files themselves are in `data/files/`.
+- The first state of each day with changes is kept in `data/backups/` (90 snapshots). These files can also be restored.
+- In addition, regularly download an encrypted backup to a USB stick under “Settings”.
 
-## Was geht ins Internet?
+## What is sent to the internet?
 
-| Quelle | Zweck | Gesendet wird |
+| Source | Purpose | Data sent |
 |---|---|---|
-| Yahoo Finance (inoffizielle Schnittstelle) | Aktien, ETFs, Fonds, Suche | Börsensymbol, Suchtext |
-| frankfurter.dev (EZB-Kurse) | Währungen | Datum |
-| gold-api.com | Gold, Silber, Platin, Palladium | Metall |
-| SNB, Eurostat | Immobilienpreisindizes | Region, Objektart |
+| Yahoo Finance (unofficial API) | Shares, ETFs, funds, search | Ticker symbol, search text |
+| frankfurter.dev (ECB rates) | Currencies | Date |
+| gold-api.com | Gold, silver, platinum, palladium | Metal |
+| SNB, Eurostat | Property price indices | Region, property type |
 
-Beträge, Stückzahlen, Namen, Kommentare, Dokumente und Passwörter werden nie gesendet. Fällt eine Quelle aus, bleibt der letzte Wert stehen.
+Amounts, quantities, names, comments, documents and passwords are never sent. If a source is unavailable, the last value is kept.
 
-## Prüfen
+## Tests
 
 `node test.mjs`
+
+German source texts serve as translation keys; `public/i18n.js` holds the English and French versions. The tests fail if a translation is missing.

@@ -27,7 +27,8 @@ const HEADERS = {
   'Content-Security-Policy': "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' blob:; frame-src blob:; connect-src 'self'; form-action 'none'; base-uri 'none'; frame-ancestors 'none'",
 };
 
-class HttpError extends Error { constructor(status, msg) { super(msg); this.status = status; } }
+// Meldungen übersetzt der Browser (public/i18n.js), args füllen die Platzhalter.
+class HttpError extends Error { constructor(status, msg, ...args) { super(msg); this.status = status; this.args = args; } }
 
 /* ---------- Tresor ---------- */
 const revOf = buf => createHash('sha256').update(buf).digest('hex');
@@ -66,7 +67,8 @@ async function get(url, as = 'json') {
   let r;
   try { r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: AbortSignal.timeout(12000) }); }
   catch { throw new HttpError(502, 'Quelle nicht erreichbar'); }
-  if (!r.ok) throw new HttpError(r.status === 404 ? 404 : 502, r.status === 404 ? 'Nicht gefunden' : `Quelle antwortet mit ${r.status}`);
+  if (r.status === 404) throw new HttpError(404, 'Nicht gefunden');
+  if (!r.ok) throw new HttpError(502, 'Quelle antwortet mit {0}', r.status);
   return r[as]();
 }
 const MINOR = { GBp: 'GBP', GBX: 'GBP', ZAc: 'ZAR', ILA: 'ILS' }; // Kurse in Pence/Cent
@@ -161,13 +163,13 @@ async function handle(req, res) {
     send(200, fs.readFileSync(file), { 'Content-Type': `${TYPES[path.extname(file)] || 'application/octet-stream'}; charset=utf-8` });
   } catch (e) {
     if (!e.status) console.error(e);
-    send(e.status || 500, JSON.stringify({ error: e.status ? e.message : 'Interner Fehler' }), { 'Content-Type': 'application/json' });
+    send(e.status || 500, JSON.stringify({ error: e.status ? e.message : 'Interner Fehler', args: e.args }), { 'Content-Type': 'application/json' });
   }
 }
 
 export const server = http.createServer(handle);
 server.on('error', e => {
-  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT} ist belegt. FinTracker läuft vermutlich schon: http://localhost:${PORT}` : e);
+  console.error(e.code === 'EADDRINUSE' ? `Port ${PORT}: already in use / belegt / déjà utilisé. FinTracker: http://localhost:${PORT}` : e);
   process.exit(1);
 });
-server.listen(PORT, '127.0.0.1', () => console.log(`FinTracker läuft: http://localhost:${PORT}  (Beenden: Ctrl+C)`));
+server.listen(PORT, '127.0.0.1', () => console.log(`FinTracker: http://localhost:${PORT}  (Stop / Beenden / Arrêter: Ctrl+C)`));

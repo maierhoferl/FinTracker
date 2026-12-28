@@ -1,4 +1,5 @@
 // Reine Rechenfunktionen, ohne DOM. Geprüft durch test.mjs.
+import { tr } from './i18n.js';
 export const OZ = 31.1034768;
 export const AT_CREDIT = 0.0178; // Kontoprozentsatz Pensionskonto
 
@@ -234,10 +235,10 @@ const IBAN_LEN = { AD: 24, AL: 28, AT: 20, BA: 20, BE: 16, BG: 22, CH: 21, CY: 2
 export function iban(input) {
   const text = String(input ?? '').trim(), s = text.toUpperCase().replace(/^IBAN\b:?/, '').replace(/[\s.-]/g, ''), len = IBAN_LEN[s.slice(0, 2)];
   if (!/^[A-Z]{2}[\dO]{2}/.test(s) || (!len && (s.length < 15 || s.length > 34))) return { text, error: '' };
-  if (!/^[A-Z]{2}\d{2}[A-Z\d]*$/.test(s)) return { text, error: 'Die IBAN enthält ungültige Zeichen. Nach dem Ländercode folgen zwei Ziffern, danach nur Buchstaben und Ziffern.' };
-  if (len && s.length !== len) return { text, error: `Eine IBAN mit ${s.slice(0, 2)} hat ${len} Zeichen, eingegeben sind ${s.length}.` };
+  if (!/^[A-Z]{2}\d{2}[A-Z\d]*$/.test(s)) return { text, error: tr('Die IBAN enthält ungültige Zeichen. Nach dem Ländercode folgen zwei Ziffern, danach nur Buchstaben und Ziffern.') };
+  if (len && s.length !== len) return { text, error: tr('Eine IBAN mit {0} hat {1} Zeichen, eingegeben sind {2}.', s.slice(0, 2), len, s.length) };
   // ISO 7064 Mod 97-10: erste vier Zeichen ans Ende, Buchstaben als 10 bis 35
   const digits = (s.slice(4) + s.slice(0, 4)).replace(/[A-Z]/g, c => c.charCodeAt(0) - 55);
-  if (BigInt(digits) % 97n !== 1n) return { text, error: 'Die Prüfziffer der IBAN stimmt nicht. Bitte auf Tippfehler prüfen.' };
+  if (BigInt(digits) % 97n !== 1n) return { text, error: tr('Die Prüfziffer der IBAN stimmt nicht. Bitte auf Tippfehler prüfen.') };
   return { text: s.replace(/(.{4})(?=.)/g, '$1 '), error: '' };
 }

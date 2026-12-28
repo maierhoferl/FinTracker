@@ -5,6 +5,8 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import * as C from './public/calc.js';
+import * as S from './public/schema.js';
+import { DICT, LANGS, setLang, tr } from './public/i18n.js';
 import { newKey, seal, open, sealFile, openFile, pack, unpack } from './public/crypto.js';
 
 const near = (a, b, e = 0.01) => assert.ok(Math.abs(a - b) < e, `${a} ≠ ${b}`);
@@ -82,6 +84,19 @@ assert.equal(C.iban('AE070331234567890123456').text, 'AE07 0331 2345 6789 0123 4
 assert.match(C.iban('CH9300762011623852975').error, /Prüfziffer/); assert.match(C.iban('CH930076201162385295').error, /21 Zeichen, eingegeben sind 20/);
 assert.match(C.iban('CHO300762011623852957').error, /ungültige Zeichen/); assert.match(C.iban('HC9300762011623852957').error, /Prüfziffer/);
 for (const x of ['', '0240-12345678.01', 'DU1234567', 'Konto 12 bei der Bank']) assert.deepEqual(C.iban(x), { text: x, error: '' });
+// Sprachen: jeder benutzte Text ist übersetzt, nichts ist verwaist, Platzhalter stimmen, kein ' oder " im HTML
+const src = f => fs.readFileSync(new URL(f, import.meta.url), 'utf8'), used = new Set(), use = x => { if (x) used.add(x); };
+for (const f of ['app', 'calc', 'crypto']) for (const m of src(`./public/${f}.js`).matchAll(/\btr\((?:[^'()]*\? )?'([^'\n]+)'(?: : '([^'\n]+)')?|\b(?:l|h|sec): '([^'\n]+)'/g)) m.slice(1).forEach(use);
+for (const m of src('./public/calc.js').matchAll(/add\(it, '([^']+)'/g)) use(m[1]);
+for (const m of src('./server.mjs').matchAll(/HttpError\(\d+, '([^']+)'|: '(Interner Fehler)'/g)) m.slice(1).forEach(use);
+for (const f of [...Object.values(S.TYPES).flatMap(t => { use(t.one); use(t.many); return t.f; }), ...S.LOGIN, ...S.INFO]) { [f.l, f.h, f.sec, f.due].forEach(use); if (f.k !== 'ccy') f.o?.forEach(o => use(o[1])); }
+for (const o of [S.CLASSES, S.PHASES, S.LOGIN_KINDS, S.METALS]) Object.values(o).forEach(use);
+S.TASKS.forEach(t => t.slice(1).forEach(use));
+assert.deepEqual([...used].filter(x => !Object.hasOwn(DICT, x)), [], 'ohne Übersetzung'); assert.deepEqual(Object.keys(DICT).filter(x => !used.has(x)), [], 'nicht mehr benutzt');
+const holes = x => (x.match(/\{\d\}|<\/?\w+>/g) || []).sort().join();
+for (const [k, v] of Object.entries(DICT)) { assert.equal(v.length, 2, k); for (const x of v) { assert.ok(x && !/['"]/.test(x), k); assert.equal(holes(x), holes(k), k); } }
+assert.deepEqual(Object.keys(LANGS), ['de', 'en', 'fr']);
+setLang('fr'); assert.equal(tr('Kurs vom {0}', '$&'), 'Cours du $&'); assert.equal(tr('Mein Konto'), 'Mein Konto'); setLang('xx'); assert.equal(tr('Konto'), 'Account'); setLang('de'); assert.equal(tr('Konto'), 'Konto');
 // Server
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fintracker-'));
 process.env.PORT = '4799'; process.env.FINTRACKER_DATA = dir;

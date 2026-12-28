@@ -1,8 +1,9 @@
 // Linien- und Flächendiagramm als SVG, mit Fadenkreuz und Tastaturbedienung.
+import { locale } from './i18n.js';
 const NS = 'http://www.w3.org/2000/svg';
 const svg = (tag, attrs, text) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); if (text != null) e.textContent = text; return e; };
-const compact = v => new Intl.NumberFormat('de-CH', { notation: 'compact', maximumFractionDigits: 2 }).format(v);
-const dt = d => new Date(d + 'T12:00:00').toLocaleDateString('de-CH', { day: 'numeric', month: 'short', year: 'numeric' });
+const compact = v => new Intl.NumberFormat(locale(), { notation: 'compact', maximumFractionDigits: 2 }).format(v);
+const dt = d => new Date(d + 'T12:00:00').toLocaleDateString(locale(), { day: 'numeric', month: 'short', year: 'numeric' });
 
 function ticks(lo, hi) {
   const raw = (hi - lo) / 4 || 1, mag = 10 ** Math.floor(Math.log10(raw));

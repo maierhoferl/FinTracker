@@ -3,7 +3,9 @@ rem Doppelklick startet FinTracker unter Windows. Dieses Fenster offen lassen; S
 chcp 65001 >nul
 cd /d "%~dp0"
 if not exist "runtime\node.exe" (
-  echo runtime\node.exe fehlt. Bitte den ganzen FinTracker-Ordner kopieren.
+  echo EN: runtime\node.exe is missing. Please copy the whole FinTracker folder.
+  echo DE: runtime\node.exe fehlt. Bitte den ganzen FinTracker-Ordner kopieren.
+  echo FR: runtime\node.exe est introuvable. Copier tout le dossier FinTracker.
   pause
   exit /b 1
 )

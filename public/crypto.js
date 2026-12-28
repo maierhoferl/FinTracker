@@ -1,4 +1,5 @@
 // AES-256-GCM, Schlüssel per PBKDF2-SHA256 aus dem Passwort. Läuft nur im Browser.
+import { tr } from './i18n.js';
 const ITER = 600_000;
 const enc = new TextEncoder(), dec = new TextDecoder();
 const b64 = buf => { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 32768) s += String.fromCharCode(...u.subarray(i, i + 32768)); return btoa(s); };
@@ -46,10 +47,10 @@ export const pack = (vault, files) => files.length
 export async function unpack(blob) {
   const start = new Uint8Array(await blob.slice(0, 51e6).arrayBuffer()), nl = start.indexOf(10), end = nl < 0 ? start.length : nl;
   let head; try { head = JSON.parse(dec.decode(start.subarray(0, end))); } catch { /* unten gemeldet */ }
-  if (!head?.data || !head.salt || !head.iv || !(head.iter > 0)) throw new Error('Das ist keine FinTracker-Sicherung.');
+  if (!head?.data || !head.salt || !head.iv || !(head.iter > 0)) throw new Error(tr('Das ist keine FinTracker-Sicherung.'));
   const { files = [], ...vault } = head;
   let pos = end + 1;
   const out = files.map(f => ({ id: f.id, blob: blob.slice(pos, pos += f.size) }));
-  if (files.length && pos !== blob.size) throw new Error('Die Sicherung ist unvollständig. Bitte neu kopieren oder eine andere wählen.');
+  if (files.length && pos !== blob.size) throw new Error(tr('Die Sicherung ist unvollständig. Bitte neu kopieren oder eine andere wählen.'));
   return { vault, files: out };
 }
