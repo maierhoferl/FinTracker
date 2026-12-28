@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<!-- Separate from the app: this page may only connect to the store of comments, and the app never connects to it. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src https://fintracker-comments.maierhofer-l.workers.dev; form-action 'none'; base-uri 'none'">
+<title>Ratings and comments | FinTracker</title>
+<link rel="canonical" href="https://maierhoferl.github.io/FinTracker/comments/">
+<link rel="icon" href="../brand/icon-1024.png">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="comments.js"></script>
+</head>
+<body>
+<header>
+  <img src="../brand/logo-dark.svg" alt="FinTracker">
+  <h1 data-t="comments"></h1>
+  <select id="lang" data-aria="language"></select>
+</header>
+<main>
+  <a class="back" href="https://github.com/maierhoferl/FinTracker" data-t="cBack"></a>
+  <form id="write">
+    <label for="text"><h2 data-t="cAsk"></h2></label>
+    <p id="textHint" data-t="cHint"></p>
+    <p id="warning"><b data-t="cPrivate"></b></p>
+    <textarea id="text" rows="5" maxlength="1000" required aria-describedby="textHint warning" dir="auto"></textarea>
+    <fieldset>
+      <legend data-t="cStars"></legend>
+      <div id="stars"></div>
+    </fieldset>
+    <label><span data-t="cName"></span><input id="name" maxlength="40" required autocomplete="off" dir="auto"></label>
+    <label hidden>Website<input id="website" tabindex="-1" autocomplete="off"></label>
+    <p data-t="cNote"></p>
+    <button id="send" data-t="cSend"></button>
+  </form>
+  <p id="answer" role="status"></p>
+  <section>
+    <p id="average"></p>
+    <div id="list"></div>
+    <button type="button" id="more" data-t="cMore" hidden></button>
+  </section>
+</main>
+</body>
+</html>

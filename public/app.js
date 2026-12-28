@@ -486,13 +486,15 @@ function drawCharts() {
   if (view.scope === 'all') chart($('#stack'), { dates, stacked: true, format: fmt, label: tr('Zusammensetzung nach Klasse'), series: Object.entries(CLASSES).map(([k, l]) => ({ k, l, i: items.filter(i => C.CLASS_OF[i.type] === k) })).filter(s => s.i.length).map(s => ({ name: tr(s.l), color: color(s.k), v: sums(s.i) })) });
 }
 const NAV = () => [['uebersicht', tr('Übersicht')], ['vermoegen', tr('Vermögen')], ['einkommen', tr('Ein- und Ausgaben')], ['analyse', tr('Analyse')], ['dokumente', tr('Dokumente')], ['passwoerter', tr('Passwörter')], ['notfall', tr('Notfall')], ['einstellungen', tr('Einstellungen')]];
+// Eigene öffentliche Seite (docs/comments/). Die App selbst verbindet sich nicht damit, mitgegeben wird nur die Sprache.
+const FORUM = 'https://maierhoferl.github.io/FinTracker/comments/';
 let shown;
 function render() {
   if (!db) return;
   const [p, id] = location.hash.slice(1).split('/'), page = Object.hasOwn(PAGES, p) ? p : 'uebersicht';
   const cur = page === 'item' ? (item(id) ? homeOf(item(id)) : 'vermoegen') : page;
   const fail = $('#savefail')?.outerHTML || '';
-  app.innerHTML = `<div class="shell"><nav aria-label="${tr('Hauptmenü')}"><div class="brand"><img src="/icon.svg" alt="">FinTracker</div>${NAV().map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<button class="push" data-act="lock">${tr('Sperren')}</button></nav><main>${fail}${PAGES[page](id)}</main></div>`;
+  app.innerHTML = `<div class="shell"><nav aria-label="${tr('Hauptmenü')}"><div class="brand"><img src="/icon.svg" alt="">FinTracker</div>${NAV().map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<a class="push" href="${FORUM}?lang=${lang()}" target="_blank" rel="noopener noreferrer">${tr('Bewertungen und Kommentare')}</a><button data-act="lock">${tr('Sperren')}</button></nav><main>${fail}${PAGES[page](id)}</main></div>`;
   if (page === 'analyse') drawCharts();
   if (shown !== location.hash) { shown = location.hash; scrollTo(0, 0); }
 }

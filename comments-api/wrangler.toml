@@ -1,0 +1,28 @@
+name = "fintracker-comments"
+main = "index.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGINS = "https://maierhoferl.github.io"
+MAIL_FROM = "fintracker@mail.lorenzmaierhofer.com"
+
+# Mail about each new comment. The secrets MAIL_TO (a verified destination address) and REVIEW_KEY (signs the links) turn it on.
+[[send_email]]
+name = "EMAIL"
+allowed_sender_addresses = ["fintracker@mail.lorenzmaierhofer.com"]
+
+[[d1_databases]]
+binding = "DB"
+database_name = "fintracker-comments"
+database_id = "REPLACE_WITH_ID_FROM_D1_CREATE"
+
+[[ratelimits]]
+name = "LIMIT"
+namespace_id = "2002"
+  [ratelimits.simple]
+  limit = 3
+  period = 60
+
+# Off on purpose: the logs would keep IP addresses, but the page promises that only the comment itself is stored.
+[observability]
+enabled = false

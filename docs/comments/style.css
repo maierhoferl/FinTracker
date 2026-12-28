@@ -1,0 +1,38 @@
+/* Colours as in public/style.css. */
+:root {
+  color-scheme: light;
+  --bg: #e9eef3; --panel: #fff; --ink: #14283c; --muted: #54677a; --line: #d3dce5; --nav: #17324d; --accent: #1d5fa8; --accent-ink: #fff; --hover: #f1f5f9;
+  --warn-bg: #fff3d1; --warn-ink: #5c4300; --star: #9a6b00; --star-off: #b9c5d0;
+}
+@media (prefers-color-scheme: dark) { :root {
+  color-scheme: dark;
+  --bg: #0f1a26; --panel: #182634; --ink: #e9eff5; --muted: #a0b1c2; --line: #2c3d4e; --nav: #0a131d; --accent: #6aabf1; --accent-ink: #0a131d; --hover: #203142;
+  --warn-bg: #433408; --warn-ink: #ffe6a6; --star: #f2a600; --star-off: #4a5d70;
+} }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif; }
+[hidden] { display: none !important; }
+h1, h2, p { margin: 0; font-weight: 600; } p { font-weight: 400; } a { color: var(--accent); }
+:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem 1.75rem; padding: 1.1rem max(1.25rem, 50vw - 540px); background: var(--nav); color: #fff; }
+header img { display: block; height: 44px; } h1 { flex: 1 1 auto; font-size: 1.4rem; line-height: 1.2; } header :focus-visible { outline-color: #fff; }
+main { display: grid; gap: 1.5rem; max-width: 1120px; margin: 0 auto; padding: 1.75rem 1.25rem 3rem; }
+.back { justify-self: start; font-weight: 500; }
+form, article { display: grid; gap: .9rem; min-width: 0; background: var(--panel); border-radius: 8px; padding: 1.25rem 1.4rem; }
+h2 { font-size: 1.3rem; line-height: 1.25; } form p { color: var(--muted); } #warning { background: var(--warn-bg); color: var(--warn-ink); padding: .7rem 1rem; border-radius: 6px; } #warning b { font-weight: 500; }
+input, select, textarea, button { font: inherit; } #text, #name { width: 100%; padding: .5rem .6rem; border: 1px solid #8b9bab; border-radius: 6px; background: var(--panel); color: var(--ink); } #text { min-height: 7rem; resize: vertical; }
+select { padding: .4rem .5rem; border: 1px solid #8b9bab; border-radius: 6px; background: var(--panel); color: var(--ink); }
+fieldset { margin: 0; padding: 0; border: 0; } legend { padding: 0; }
+#stars { display: flex; } #stars label { position: relative; padding-right: .35rem; font-size: 2.2rem; line-height: 1.1; color: var(--star-off); cursor: pointer; }
+#stars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+#stars label:is(:has(:checked), :has(~ label :checked)) { color: var(--star); } #stars label:has(:focus-visible) { outline: 3px solid var(--accent); border-radius: 4px; }
+button { justify-self: start; font-weight: 500; padding: .5rem 1.1rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); cursor: pointer; } button:hover { background: var(--hover); } button:disabled { opacity: .55; cursor: default; }
+#send { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+#answer { font-weight: 600; } #answer:empty { position: absolute; }
+#average { font-weight: 600; margin-bottom: .9rem; } #list { display: grid; gap: .8rem; } #more { margin-top: .9rem; }
+article { gap: .5rem; } article p { white-space: pre-wrap; overflow-wrap: anywhere; } article footer { display: flex; justify-content: space-between; gap: 1rem; color: var(--muted); font-size: .9rem; } article b { min-width: 0; overflow-wrap: anywhere; color: var(--ink); font-weight: 500; } time { white-space: nowrap; }
+.rated { font-size: 1.2rem; line-height: 1; color: var(--star); } .rated span { color: var(--star-off); }
+@media (min-width: 900px) { /* room for the comments beside the form */
+  main { grid-template: auto auto 1fr / minmax(0, 5fr) minmax(0, 6fr); align-items: start; gap: 1.5rem 2rem; }
+  .back { grid-column: 1 / -1; } form, #answer { grid-column: 1; } form[hidden] + #answer { grid-row: 2; } section { grid-area: 2 / 2 / span 2; }
+}

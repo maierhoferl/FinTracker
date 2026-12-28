@@ -630,6 +630,7 @@ export const DICT = {
   'Vermögen': ['Assets', 'Fortune'],
   'Hauptmenü': ['Main menu', 'Menu principal'],
   'Sperren': ['Lock', 'Verrouiller'],
+  'Bewertungen und Kommentare': ['Ratings and comments', 'Notes et commentaires'],
 
   'Name': ['Name', 'Nom'],
   'Rolle': ['Role', 'Rôle'],

@@ -78,6 +78,28 @@ Every account, contract and payment has a “Login” section with a web address
 
 Amounts, quantities, names, comments, documents and passwords are never sent. If a source is unavailable, the last value is kept.
 
+## Ratings and comments
+
+On the [comments page](https://maierhoferl.github.io/FinTracker/comments/) people rate FinTracker and say what helps them or what is missing. It is separate from the app, which only links to it and passes on the language. Only a nickname, the rating, the comment, its language and the date are stored, and each comment is checked before it appears.
+
+The page is in `docs/comments/`. To publish it, open Settings > Pages on GitHub, choose “Deploy from a branch”, then `main` and `/docs`. The comments are stored by a Cloudflare Worker with a D1 database, in `comments-api/`. First setup, after `npx wrangler login`:
+
+```sh
+cd comments-api
+npx wrangler d1 create fintracker-comments   # put the database_id into wrangler.toml
+npx wrangler d1 execute fintracker-comments --remote --file schema.sql
+npx wrangler deploy
+npx wrangler secret put MAIL_TO      # your address, verified as a destination address in Cloudflare
+openssl rand -hex 32 | npx wrangler secret put REVIEW_KEY   # signs the links, a new one makes old links invalid
+```
+
+Each new comment arrives by email, with a link to publish or delete it. Whoever has the link can decide about that one comment, so don’t forward the mail. Without the two secrets no mail is sent. Comments can also be checked in the terminal:
+
+```sh
+node comments-api/review.mjs       # publish or delete new comments
+node comments-api/review.mjs all   # also go through the published ones
+```
+
 ## Tests
 
 `node test.mjs`
