@@ -492,7 +492,7 @@ function render() {
   const [p, id] = location.hash.slice(1).split('/'), page = Object.hasOwn(PAGES, p) ? p : 'uebersicht';
   const cur = page === 'item' ? (item(id) ? homeOf(item(id)) : 'vermoegen') : page;
   const fail = $('#savefail')?.outerHTML || '';
-  app.innerHTML = `<div class="shell"><nav aria-label="${tr('Hauptmenü')}"><div class="brand">FinTracker</div>${NAV().map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<button class="push" data-act="lock">${tr('Sperren')}</button></nav><main>${fail}${PAGES[page](id)}</main></div>`;
+  app.innerHTML = `<div class="shell"><nav aria-label="${tr('Hauptmenü')}"><div class="brand"><img src="/icon.svg" alt="">FinTracker</div>${NAV().map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<button class="push" data-act="lock">${tr('Sperren')}</button></nav><main>${fail}${PAGES[page](id)}</main></div>`;
   if (page === 'analyse') drawCharts();
   if (shown !== location.hash) { shown = location.hash; scrollTo(0, 0); }
 }
@@ -703,8 +703,8 @@ const langPicker = () => `<select class="inline" data-change="lang" aria-label="
 async function boot() {
   let vault;
   try { const r = await api('vault'); vault = r.body; rev = r.rev; }
-  catch (e) { app.innerHTML = `<div class="lock"><div class="panel"><h1>FinTracker</h1><p>${esc(e.message)}</p></div></div>`; return; }
-  app.innerHTML = `<div class="lock"><form class="panel" id="gate"><h1>FinTracker</h1>${vault
+  catch (e) { app.innerHTML = `<div class="lock"><div class="panel"><h1 class="brand"><img src="/icon.svg" alt="">FinTracker</h1><p>${esc(e.message)}</p></div></div>`; return; }
+  app.innerHTML = `<div class="lock"><form class="panel" id="gate"><h1 class="brand"><img src="/icon.svg" alt="">FinTracker</h1>${vault
     ? field('pw', tr('Passwort'), 'password', 'autocomplete="current-password" required autofocus')
     : `<p>${tr('Alle Angaben werden mit deinem Passwort verschlüsselt und bleiben auf diesem Gerät.')}</p>${field('name', tr('Dein Name'), 'text', 'required autofocus')}${field('birth', tr('Geburtsdatum'), 'date', 'required', tr('Für die Pensionsberechnung'))}${field('pw', tr('Passwort'), 'password', 'autocomplete="new-password" required', tr('Mindestens 12 Zeichen. Ohne Passwort sind die Daten nicht wiederherstellbar. Aufschreiben und sicher verwahren, zum Beispiel im Safe.'))}${field('pw2', tr('Passwort wiederholen'), 'password', 'autocomplete="new-password" required')}`}
     <p class="err" role="alert"></p><div class="row"><button class="primary">${vault ? tr('Entsperren') : tr('Tresor anlegen')}</button>${vault ? '' : `<button type="button" data-act="restore">${tr('Sicherung einspielen')}</button>`}${langPicker()}</div></form></div>`;

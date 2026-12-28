@@ -26,6 +26,7 @@ button.link { border: 0; background: none; padding: .2rem .35rem; color: var(--a
 
 .shell { display: grid; grid-template-columns: 208px minmax(0, 1fr); min-height: 100vh; }
 nav { background: var(--nav); padding: 1.4rem .8rem; position: sticky; top: 0; height: 100vh; display: flex; flex-direction: column; gap: .15rem; }
+.brand { display: flex; align-items: center; gap: .6rem; } .brand img { width: 1.6em; height: 1.6em; }
 nav .brand { color: #fff; font-size: 1.2rem; font-weight: 600; padding: 0 .7rem 1.1rem; }
 nav a, nav button { color: var(--nav-ink); text-decoration: none; padding: .55rem .7rem; border-radius: 6px; border: 0; background: none; text-align: left; font-weight: 500; }
 nav a:hover, nav button:hover { background: #ffffff18; } nav a[aria-current] { background: #fff; color: #17324d; } nav .push { margin-top: auto; }
