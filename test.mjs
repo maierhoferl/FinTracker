@@ -77,6 +77,9 @@ assert.deepEqual(d1, { name: 'Haushalt', login: 'l1' }); assert.equal(ld.logins[
 const d2 = { ...C.loginDraft(ld.logins[0]), l_url: 'axa.ch/login' }; C.takeLogin(ld, d2, { id: 'l2' });
 assert.equal(ld.logins.length, 1); assert.equal(ld.logins[0].url, 'axa.ch/login'); assert.equal(ld.logins[0].name, 'AXA');
 const d3 = C.loginDraft(); assert.equal(d3.l_via, 'pm'); C.takeLogin(ld, d3, { id: 'l3' }); assert.equal(d3.login, ''); assert.equal(ld.logins.length, 1);
+// Passwort-Manager: der frühere einzelne Eintrag wird zur Liste, eine vorhandene Liste bleibt
+const pm = { base: 'CHF', pmName: 'Bitwarden', pmUrl: 'bitwarden.com' }, none = {}; C.listManagers(pm, 'm1'); C.listManagers(pm, 'm2'); C.listManagers(none, 'm3');
+assert.deepEqual(pm, { base: 'CHF', managers: [{ id: 'm1', name: 'Bitwarden', url: 'bitwarden.com' }] }); assert.deepEqual(none, { managers: [] });
 // IBAN
 for (const x of ['CH9300762011623852957', 'iban: ch93 0076-2011.6238 5295 7', 'CH93\u00a00076 2011 6238 5295 7']) assert.deepEqual(C.iban(x), { text: 'CH93 0076 2011 6238 5295 7', error: '' });
 assert.equal(C.iban('AT611904300234573201').text, 'AT61 1904 3002 3457 3201'); assert.equal(C.iban('GB82WEST12345698765432').error, '');

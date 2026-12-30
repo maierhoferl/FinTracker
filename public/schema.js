@@ -127,7 +127,7 @@ export const TASKS = [
 ];
 // Zugänge. Felder mit t: 'secret' werden verdeckt gezeigt, nie in der Notfallmappe gedruckt und nie protokolliert.
 export const LOGIN_KINDS = { bank: 'Banken und Broker', email: 'E-Mail', behoerde: 'Behörden und Steuern', vorsorge: 'Pensionen und Versicherungen', geraet: 'Geräte und Telefon', haushalt: 'Haushalt und Verträge', andere: 'Anderes' };
-export const LOGIN_VIA = { pm: 'Im Passwort-Manager', hier: 'In FinTracker speichern' };
+export const LOGIN_VIA = { pm: 'In einem Passwort-Manager', hier: 'In FinTracker speichern' };
 const stored = d => d.via === 'hier' || !!(d.secret || d.codes); // Gespeichertes nie verstecken
 export const LOGIN = [
   { k: 'name', l: 'Bezeichnung', req: true }, { k: 'kind', l: 'Bereich', t: 'sel', o: opt(LOGIN_KINDS) },

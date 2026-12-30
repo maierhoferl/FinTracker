@@ -218,6 +218,11 @@ export function deathCase(db, dead, d = today()) {
 // Zugangsdaten stehen nur in db.logins, eine Anlage merkt sich die id. Im Formular der Anlage heißen die Felder l_*.
 export const LOGIN_PART = ['url', 'via', 'user', 'secret', 'codes'];
 export const loginDraft = l => ({ login: l?.id || '', ...Object.fromEntries(LOGIN_PART.map(k => ['l_' + k, l?.[k] || (k === 'via' ? 'pm' : '')])) });
+// Früher gab es genau einen Passwort-Manager (pmName, pmUrl), jetzt eine Liste.
+export function listManagers(s, id) {
+  s.managers ??= s.pmName || s.pmUrl ? [{ id, name: s.pmName || s.pmUrl, url: s.pmUrl || '' }] : [];
+  delete s.pmName; delete s.pmUrl;
+}
 // Nimmt die l_*-Felder aus dem Entwurf und schreibt sie in den gewählten oder einen neuen Zugang.
 export function takeLogin(db, d, fresh) {
   const v = {};

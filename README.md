@@ -59,7 +59,7 @@ PDFs, images and other files (up to 49 MB) can be stored under “Documents” o
 
 ## Logins
 
-Every account, contract and payment has a “Login” section with a web address and login details. The default is the password manager (entered once under “Passwords”); alternatively, FinTracker stores the password itself. Once entered, the login appears with the entry, in the lists (“Log in”) and under “Passwords”. Securities use the login of their securities account.
+Every account, contract and payment has a “Login” section with a web address and login details. The default is “In a password manager” (list one or more managers under “Passwords”); alternatively, FinTracker stores the password itself. Once entered, the login appears with the entry, in the lists (“Log in”) and under “Passwords”. Securities use the login of their securities account.
 
 ## Backup
 
