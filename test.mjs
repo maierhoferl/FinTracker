@@ -46,6 +46,33 @@ const ch = C.change(db, it, '2026-01-01', '2026-06-01');
 near(ch.flow, 120 / 1.1); near(ch.perf, 20 / 1.1); near(ch.fx, 100 / 1.1 - 100); near(ch.flow + ch.perf + ch.fx, ch.total);
 assert.equal(C.baseAt(db, { ...it, closed: '2026-06-01' }, '2026-06-01'), 0);
 assert.equal(C.baseAt(db, it, '2025-12-31'), 0);
+// Robo-Advisor: Einzahlungen sind kein Gewinn, Kursgewinne keine Einzahlung
+const robo = { type: 'depot', kind: 'robo', ccy: 'CHF', balance: 10500, paid: 10000 };
+C.record(db, robo, '2026-01-10'); C.setBalance(db, robo, 12800, '2026-02-10', 12000);
+assert.deepEqual(robo.history, [{ d: '2026-01-10', v: 10500, c: 'CHF', p: 10000 }, { d: '2026-02-10', v: 12800, c: 'CHF', p: 12000 }]);
+const rc = C.change(db, robo, '2026-01-10', '2026-02-10'); near(rc.flow, 2000); near(rc.perf, 300); near(rc.total, 2300);
+C.setBalance(db, robo, 12800, '2026-03-10', 12100); near(C.change(db, robo, '2026-02-10', '2026-03-10').perf, -100); // gleicher Wert, neue Einzahlung
+// Erst im Zeitraum erfasst: der erste Wert ist Zugang, danach zählt die Entwicklung
+const nw = C.change(db, robo, '2025-12-01', '2026-02-10'); near(nw.flow, 12500); near(nw.perf, 300); near(nw.v1, 0); near(nw.flow + nw.perf + nw.fx, nw.total);
+// Älterer Kontostand ergänzt nur den Verlauf, der neueste gilt auch heute
+const kt = { type: 'konto', ccy: 'CHF', balance: 100, history: [{ d: '2026-03-01', v: 100, c: 'CHF' }] };
+assert.equal(C.setBalance(db, kt, 70, '2026-02-01'), false); assert.equal(kt.balance, 100); assert.deepEqual(kt.history.map(h => h.v), [70, 100]);
+assert.equal(C.setBalance(db, kt, 130, '2026-04-01'), true); assert.equal(kt.balance, 130); assert.equal(kt.history.at(-1).d, '2026-04-01');
+// Kredit mit Tilgung: berechnete Werte nach dem Auszug werden ersetzt
+const kr = { type: 'schuld', ccy: 'CHF', balance: 1000, amort: 100, asof: '2024-01-01', history: [{ d: '2024-01-01', v: -1000, c: 'CHF' }, { d: '2025-01-01', v: -900, c: 'CHF' }] };
+assert.equal(C.setBalance(db, kr, 800, '2024-06-01'), true); assert.equal(kr.asof, '2024-06-01'); assert.deepEqual(kr.history.map(h => h.d), ['2024-01-01', '2024-06-01', T]);
+// Kurse nachtragen: Lücken füllen, Stückzahl von damals, vorhandene Einträge, heute und Zeit vor dem Kauf bleiben
+const wp = { type: 'wertpapier', ccy: 'USD', qty: 20, price: 9, history: [{ d: '2026-01-05', v: 50, c: 'USD', q: 10 }, { d: '2026-01-08', v: 120, c: 'USD', q: 20 }] };
+const closes = [['2026-01-02', 1], ['2026-01-05', 1], ['2026-01-06', 6], ['2026-01-07', 6], ['2026-01-08', 1], ['2026-01-09', 7], ['2026-01-12', 8]];
+C.fillHistory(db, wp, closes, 'USD', '2026-01-12');
+assert.deepEqual(wp.history.map(h => [h.d, h.v, h.q]), [['2026-01-05', 50, 10], ['2026-01-06', 60, 10], ['2026-01-08', 120, 20], ['2026-01-09', 140, 20]]);
+const same = structuredClone(wp.history); C.fillHistory(db, wp, closes, 'USD', '2026-01-12'); C.fillHistory(db, wp, [['2026-01-10', 5]], 'EUR', '2026-01-12'); assert.deepEqual(wp.history, same);
+const oh = { ...op, history: [{ d: '2026-05-01', v: 0, c: 'USD', q: 0 }] }; C.fillHistory(taxed, oh, [['2026-05-20', 150], ['2026-06-02', 160]], 'USD', '2026-06-05');
+assert.deepEqual(oh.history, [{ d: '2026-05-01', v: 0, c: 'USD', q: 0 }, { d: '2026-06-02', v: 360, c: 'USD', q: 10 }]);
+// Älter als ein Jahr: nur der letzte Tag je Woche. 2024-01-05 ist ein Freitag
+assert.deepEqual(C.thin([['2024-01-04'], ['2024-01-05'], ['2024-01-08'], ['2026-01-05'], ['2026-01-06']], '2026-01-12').map(x => x[0]), ['2024-01-05', '2024-01-08', '2026-01-05', '2026-01-06']);
+assert.ok(C.datesIn([kt], '2026-03-01', '2026-04-01', ['2026-02-27', '2026-03-15']).includes('2026-03-15')); assert.ok(!C.datesIn([kt], '2026-03-01', '2026-04-01', ['2026-02-27']).includes('2026-02-27'));
+near(C.fxAt({ fx: { '2026-01-02': 1, '2026-01-30': 2 } }, '2026-01-29'), 1); near(C.fxAt({ fx: { '2026-01-02': 1, '2026-01-30': 2 } }, '2026-02-01'), 2);
 // Todesfall
 db.items = [
   { id: 1, type: 'konto', owner: 'all', access: 'gemeinsam', balance: 12000, ccy: 'CHF' }, { id: 2, type: 'einkommen', owner: 'a', amount: 9000, perYear: 12, ccy: 'CHF' },
@@ -154,8 +181,13 @@ setLang('fr'); assert.equal(tr('Kurs vom {0}', '$&'), 'Cours du $&'); assert.equ
 // Server
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'fintracker-'));
 process.env.PORT = '4799'; process.env.FINTRACKER_DATA = dir;
-const { server, parseSnb } = await import('./server.mjs');
+const { server, parseSnb, parseCloses } = await import('./server.mjs');
 assert.deepEqual(parseSnb('"Date";"D0";"D1";"D2";"Value"\r\n"2026-Q3";"EW";"RG0";"T";"350.5"\r\n"2026-Q4";"EW";"RG0";"T";""'), { '2026-Q3': 350.5 });
+// Schlusskurse: Datum am Börsenplatz (auch Sommerzeit), Pence, Lücken, Aktiensplit zurückgerechnet
+const ts = d => Date.parse(d) / 1000;
+assert.deepEqual(parseCloses({ meta: { currency: 'GBp', exchangeTimezoneName: 'America/New_York' }, timestamp: [ts('2026-07-01T04:00Z'), ts('2026-07-02T04:00Z'), ts('2026-07-03T04:00Z')], events: { splits: { x: { date: ts('2026-07-03T04:00Z'), numerator: 4, denominator: 1 } } }, indicators: { quote: [{ close: [100, null, 110] }] } }),
+  { currency: 'GBP', days: [['2026-07-01', 4], ['2026-07-03', 1.1]] });
+assert.deepEqual(parseCloses({ meta: { currency: 'USD', exchangeTimezoneName: 'UTC' }, indicators: { quote: [{}] } }).days, []);
 if (!server.listening) await new Promise(r => server.once('listening', r));
 const req = (p, { method = 'GET', headers = {}, body } = {}) => new Promise((ok, no) => {
   const r = http.request({ host: '127.0.0.1', port: 4799, path: p, method, headers: { host: 'localhost:4799', 'x-fintracker': '1', ...headers } }, s => { const c = []; s.on('data', x => c.push(x)).on('end', () => { const raw = Buffer.concat(c); ok({ status: s.statusCode, b: raw.toString(), raw, h: s.headers }); }); });
@@ -166,6 +198,7 @@ assert.equal((await req('/', { headers: { host: 'evil.example' } })).status, 403
 assert.equal((await req('/api/vault', { headers: { 'x-fintracker': '' } })).status, 403);
 assert.equal((await req('/../server.mjs')).status, 404);
 assert.equal((await req('/api/quote?s=../x')).status, 400);
+for (const x of ['closes?s=AAPL', 'closes?s=AAPL&from=2026-99-99', 'closes?s=../x&from=2026-01-01', 'fxrange?from=latest']) assert.equal((await req('/api/' + x)).status, 400, x);
 assert.equal((await req('/api/vault', { method: 'PUT', headers: { 'if-match': 'none' }, body: '{}' })).status, 400);
 const p1 = await req('/api/vault', { method: 'PUT', headers: { 'if-match': 'none' }, body: text });
 assert.equal(p1.status, 200);

@@ -67,17 +67,35 @@ async function applyQuote(it) {
   if (it.ccy !== q.currency) throw new Error(tr('Kurs kommt in {0}, erfasst ist {1}. Bitte Währung in der Anlage anpassen.', q.currency, it.ccy));
   it.price = q.price; it.priceTime = q.time;
 }
+// Trägt nach, was seit dem letzten Öffnen fehlt. Ein paar Tage Überlappung, weil Quellen Kurse manchmal verspätet liefern.
+const yesterday = () => C.addDays(today(), -1);
+const gapFrom = (done, first) => done === yesterday() || !first || first >= yesterday() ? null : done ? C.addDays(done, -5) : first;
+async function fillCloses(it) {
+  const from = gapFrom(it.filled, it.history[0]?.d); if (!from) return;
+  const { body } = await api(`closes?s=${encodeURIComponent(it.symbol)}&from=${from}`);
+  C.fillHistory(db, it, body.days, body.currency); it.filled = yesterday();
+}
+async function fillFx() {
+  const from = gapFrom(db.fxFilled, db.items.flatMap(i => (i.history || []).map(h => h.d)).sort()[0]); if (!from) return;
+  for (const [d, rates] of C.thin((await api('fxrange?from=' + from)).body)) if (d < today() && !db.fx[d]) storeFx(d, rates);
+  db.fxFilled = yesterday();
+}
+// Nach einem Eintrag in der Vergangenheit die Lücken neu füllen
+async function backdated(d, it) {
+  if (!db.fx[d]) try { storeFx(d, (await api('fx?date=' + d)).body.rates); } catch { /* holt fillFx nach */ }
+  delete db.fxFilled; if (it) delete it.filled;
+}
 async function refresh(quiet) {
   if (busy) return;
   busy = true; render();
   const errors = [], jobs = [], items = live();
   const job = (label, fn) => jobs.push(async () => { try { await fn(); } catch (e) { errors.push(`${label}: ${e.message}`); } });
-  job(tr('Wechselkurse'), async () => storeFx(today(), (await api('fx')).body.rates));
+  job(tr('Wechselkurse'), async () => { storeFx(today(), (await api('fx')).body.rates); await fillFx(); });
   for (const m of new Set(items.filter(i => i.type === 'wertgegenstand' && i.valuation === 'metall').map(i => i.metal)))
     job(tr('Metallkurs {0}', m), async () => { db.metals[m] = (await api('metal?m=' + m)).body; });
   for (const k of new Set(items.filter(i => i.type === 'immobilie').map(C.hpiKey).filter(Boolean)))
     job(tr('Immobilienindex {0}', k), async () => { db.hpi[k] = (await api('hpi?r=' + k)).body; });
-  for (const it of items.filter(i => i.type === 'wertpapier' && i.symbol)) job(it.name, () => applyQuote(it));
+  for (const it of db.items.filter(i => i.type === 'wertpapier' && i.symbol && (C.isOpen(i) || !(i.filled >= i.closed)))) job(it.name, async () => { if (C.isOpen(it)) await applyQuote(it); await fillCloses(it); });
   await Promise.all(Array.from({ length: 5 }, async () => { while (jobs.length) await jobs.shift()(); }));
   if (!db) return; // inzwischen gesperrt
   live().forEach(i => C.record(db, i));
@@ -212,7 +230,7 @@ function editItem(type, it) {
     const vk = AUTO_DATE[type]; // Neuer Wert ohne neues Datum gilt ab heute
     if (it && vk && d[vk] !== it[vk] && d.asof === it.asof) d.asof = today();
     if (it) {
-      const diff = fields.filter(f => f.k && (d[f.k] ?? '') !== (it[f.k] ?? '') && !(f.t === 'iban' && display(f, d[f.k]) === display(f, it[f.k]))).map(f => `${tr(f.l)}: ${display(f, it[f.k]) || tr('leer')} → ${display(f, d[f.k]) || tr('leer')}`);
+      const diff = fields.filter(f => f.k && (!f.w || f.w(d)) && (d[f.k] ?? '') !== (it[f.k] ?? '') && !(f.t === 'iban' && display(f, d[f.k]) === display(f, it[f.k]))).map(f => `${tr(f.l)}: ${display(f, it[f.k]) || tr('leer')} → ${display(f, d[f.k]) || tr('leer')}`);
       if (d.price !== it.price || d.symbol !== it.symbol) d.priceTime = d.price !== it.price ? new Date().toISOString() : null;
       for (const f of fields) if (f.k) it[f.k] = d[f.k];
       it.login = d.login;
@@ -238,17 +256,23 @@ async function fetchFor(it) {
   } catch (e) { toast(tr('Gespeichert, aber ohne aktuellen Kurs. {0}', e.message)); }
 }
 function quickUpdate() {
-  const key = i => i.type === 'pension' ? (C.pensionKind(i) === 'capital' ? 'capital' : null) : ['konto', 'depot', 'schuld'].includes(i.type) ? 'balance' : null;
-  const list = live().filter(key);
+  const list = live().filter(C.balanceKey), robo = i => i.type === 'depot' && i.kind === 'robo';
   if (!list.length) return toast(tr('Noch keine Konten, Kredite oder Vorsorgekapital erfasst.'));
-  const cur = i => i.type === 'schuld' ? Math.round(C.debtBalance(i) * 100) / 100 : i[key(i)];
-  openForm(tr('Kontostände eintragen'), list.map(i => ({ k: i.id, l: `${i.name} (${i.ccy})`, t: 'num', h: tr('Zuletzt {0}', day(i.touched)) })), Object.fromEntries(list.map(i => [i.id, cur(i)])), d => {
+  const cur = i => i.type === 'schuld' ? Math.round(C.debtBalance(i) * 100) / 100 : i[C.balanceKey(i)];
+  openForm(tr('Kontostände eintragen'), [{ k: 'd', l: 'Stand per', t: 'date', req: true, h: 'Datum des Auszugs' }, ...list.flatMap(i => [{ k: i.id, l: `${i.name} (${i.ccy})`, t: 'num', h: tr('Zuletzt {0}', day(i.touched)) },
+    ...(robo(i) ? [{ k: i.id + '-p', l: tr('{0}: bisher eingezahlt, netto', i.name), t: 'num' }] : [])])], { d: today(), ...Object.fromEntries(list.flatMap(i => [[i.id, cur(i)], [i.id + '-p', i.paid]])) }, async d => {
+    if (d.d > today()) return tr('Das Datum darf nicht in der Zukunft liegen.');
+    if (d.d < today()) await backdated(d.d);
+    const older = [], per = d.d < today() ? ` (${day(d.d)})` : '';
     for (const i of list) {
       if (d[i.id] == null) continue;
-      if (d[i.id] !== cur(i)) { log(i, tr('Stand: {0} → {1}', nf(cur(i) || 0, 2), nf(d[i.id], 2))); i[key(i)] = d[i.id]; if (i.type === 'schuld') i.asof = today(); }
-      i.touched = today(); C.record(db, i);
+      const v = d[i.id], p = robo(i) ? d[i.id + '-p'] : null, moved = v !== cur(i), paid = p != null && p !== i.paid;
+      if (!moved && !paid) { if (d.d > i.touched) i.touched = d.d; C.record(db, i); continue; }
+      const was = cur(i), wasPaid = i.paid || 0, newest = C.setBalance(db, i, v, d.d, p);
+      if (!newest) older.push(i.name);
+      log(i, !newest ? tr('Früherer Wert: {0}', nf(v, 2) + per) : [moved && tr('Stand: {0} → {1}', nf(was || 0, 2), nf(v, 2)) + per, paid && tr('Eingezahlt: {0} → {1}', nf(wasPaid, 2), nf(p, 2)) + per].filter(Boolean).join('\n'));
     }
-    save(); render(); toast(tr('Stände gespeichert.'));
+    save(); render(); toast(older.length ? tr('Stände gespeichert. Nur im Verlauf ergänzt, weil es einen neueren Stand gibt: {0}', older.join(', ')) : tr('Stände gespeichert.'));
   }, { intro: `<p class="muted">${tr('Unveränderte Werte gelten als bestätigt.')}</p>` });
 }
 
@@ -273,6 +297,7 @@ function dueDates(days = 365) {
   return out.sort((a, b) => a.d < b.d ? -1 : 1);
 }
 const dueList = l => l.length ? `<table><tbody>${l.map(x => `<tr><td>${day(x.d)}${x.d < today() ? `<small class="bad">${tr('überfällig')}</small>` : ''}</td><td><a href="#item/${x.it.id}">${esc(x.it.name)}</a><small>${esc(tr(x.what))}</small></td></tr>`).join('')}</tbody></table>` : `<p class="muted">${tr('Keine Fristen in den nächsten 12 Monaten.')}</p>`;
+const histTable = (it, l) => `<table><tbody>${l.map(h => `<tr><td>${day(h.d)}</td><td class="n">${money(h.v, h.c)}</td><td class="n"><button class="link" data-act="delhistory" data-id="${it.id}" data-d="${h.d}" aria-label="${tr('Wert vom {0} löschen', day(h.d))}">${tr('Löschen')}</button></td></tr>`).join('')}</tbody></table>`;
 const missingNote = names => names.length ? `<div class="warn">${tr('Ohne aktuellen Wert, Summe unvollständig: {0}. Kurse aktualisieren, Kurs von Hand eintragen oder bei Renten das Geburtsdatum des Inhabers ergänzen.', names.map(esc).join(', '))}</div>` : '';
 const refreshBtn = () => `<button data-act="refresh" ${busy ? 'disabled' : ''}>${busy ? tr('Aktualisiere …') : tr('Kurse aktualisieren')}</button>`;
 const pensionNote = () => `${db.settings.countCapital ? tr('Mit Vorsorgekapital') : tr('Ohne Vorsorgekapital')}, ${db.settings.countAnnuity ? tr('mit Barwert künftiger Renten.') : tr('ohne Barwert künftiger Renten.')}`;
@@ -323,7 +348,7 @@ const PAGES = {
 
   item(id) {
     const it = item(id); if (!it) return `<h1>${tr('Nicht gefunden')}</h1><p><a href="#vermoegen">${tr('Zur Vermögensliste')}</a></p>`;
-    const T = TYPES[it.type], x = C.value(db, it), facts = [], flow = isFlow(it.type), login = loginOf(it), holder = item(it.depot) || it;
+    const T = TYPES[it.type], x = C.value(db, it), facts = [], flow = isFlow(it.type), login = loginOf(it), holder = item(it.depot) || it, past = [...it.history].reverse();
     const fact = (l, v) => facts.push(`<dt>${esc(l)}</dt><dd>${v}</dd>`);
     if (it.type === 'wertpapier' && it.cost && it.kind !== 'anleihe' && it.kind !== 'option' && it.price != null) { const g = (it.price - it.cost) * (it.qty || 0); fact(tr('Kursgewinn seit Kauf'), `${signed(g)} ${esc(it.ccy)} (${pct((it.price / it.cost - 1) * 100)})`); }
     if (it.type === 'wertpapier' && it.kind === 'option') {
@@ -332,6 +357,7 @@ const PAGES = {
       if (db.settings.optionTax == null) fact(tr('Steuern'), tr('Steuersatz fehlt (Einstellungen, Berechnung)'));
       else { fact(tr('Steuern ({0})', pct(db.settings.optionTax)), money(-o.tax, it.ccy)); fact(tr('Gewinn nach Steuern'), money(o.net, it.ccy)); }
     }
+    if (it.type === 'depot' && it.kind === 'robo' && it.paid != null) { const g = (it.balance || 0) - it.paid; fact(tr('Gewinn nach Gebühren seit Beginn'), `${signed(g)} ${esc(it.ccy)}${it.paid > 0 ? ` (${pct(g / it.paid * 100)})` : ''}`); }
     if (it.type === 'immobilie') {
       const f = C.hpiFactor(db.hpi[C.hpiKey(it)], it.asof), debt = C.total(db, db.items.filter(d => d.type === 'schuld' && d.property === it.id)).sum;
       if (f !== 1) fact(tr('Marktentwicklung seit Bewertung'), pct((f - 1) * 100));
@@ -348,15 +374,15 @@ const PAGES = {
     return `<div class="head"><p><a href="#${homeOf(it)}">${flow ? tr('Zu Ein- und Ausgaben') : tr('Zur Vermögensliste')}</a></p><div class="row spread"><h1>${esc(it.name)}</h1><div class="row"><button class="primary" data-act="edit" data-id="${id}">${tr('Bearbeiten')}</button>
       ${it.closed ? `<button data-act="reopen" data-id="${id}">${tr('Wieder öffnen')}</button>` : `<button data-act="close" data-id="${id}">${flow ? tr('Beenden') : tr('Verkauft / geschlossen')}</button>`}<button class="danger" data-act="delete" data-id="${id}">${tr('Löschen')}</button></div></div></div>
     ${it.closed ? `<div class="warn">${flow ? tr('Seit {0} beendet. Zählt nicht mehr zu den Ein- und Ausgaben.', day(it.closed)) : tr('Seit {0} nicht mehr im Vermögen. Der Verlauf davor bleibt in der Analyse.', day(it.closed))}</div>` : ''}
-    ${x ? `<section class="panel"><div class="net">${money(x.v, x.c)}</div><p class="muted">${x.c !== db.settings.base ? money(C.conv(db, x.v, x.c)) + '. ' : ''}${esc(sourceNote(it))}</p></section>` : ''}
+    ${x ? `<section class="panel"><div class="net">${money(x.v, x.c)}</div><p class="muted">${x.c !== db.settings.base ? money(C.conv(db, x.v, x.c)) + '. ' : ''}${esc(sourceNote(it))}</p><div id="hist"></div><div id="price"></div></section>` : ''}
     <div class="cols"><section class="panel"><h2>${tr('Details')}</h2><dl>${facts.join('')}${f.map(f => `<dt>${esc(tr(f.l))}</dt><dd>${esc(display(f, it[f.k]))}</dd>`).join('')}</dl></section>
     <div><section class="panel"><div class="row spread"><h2>${tr('Login')}</h2>${login ? `<div class="row">${loginLink(it)}<button data-act="login" data-id="${login.id}">${tr('Login ändern')}</button></div>` : `<button data-act="edit" data-id="${holder.id}">${tr('Login hinzufügen')}</button>`}</div>
       ${holder === it ? '' : `<p class="muted">${tr('Vom Depot {0}', `<a href="#item/${holder.id}">${esc(holder.name)}</a>`)}</p>`}${login ? loginFacts(login) : `<p class="muted">${tr('Noch kein Login.')}</p>`}</section>
     <section class="panel"><div class="row spread"><h2>${tr('Kommentare')}</h2><button data-act="comment" data-id="${id}">${tr('Kommentar schreiben')}</button></div>
       ${it.comments.map((c, i) => `<div class="note"><small>${day(c.d)}</small><p>${esc(c.t)}</p><button class="link" data-act="delcomment" data-id="${id}" data-i="${i}">${tr('Löschen')}</button></div>`).reverse().join('') || `<p class="muted">${tr('Noch keine Kommentare.')}</p>`}</section>
     <section class="panel"><div class="row spread"><h2>${tr('Dokumente')}</h2><button data-act="adddoc" data-id="${id}">${tr('Dokument hinzufügen')}</button></div>${docsOf(id).length ? docTable(docsOf(id)) : `<p class="muted">${tr('Noch keine Dokumente.')}</p>`}</section>
-    ${x ? `<section class="panel"><div class="row spread"><h2>${tr('Wertverlauf')}</h2><button data-act="history" data-id="${id}">${tr('Früheren Wert eintragen')}</button></div><table><tbody>
-      ${it.history.slice(-12).reverse().map(h => `<tr><td>${day(h.d)}</td><td class="n">${money(h.v, h.c)}</td><td class="n"><button class="link" data-act="delhistory" data-id="${id}" data-d="${h.d}" aria-label="${tr('Wert vom {0} löschen', day(h.d))}">${tr('Löschen')}</button></td></tr>`).join('')}</tbody></table></section>` : ''}</div></div>`;
+    ${x ? `<section class="panel"><div class="row spread"><h2>${tr('Wertverlauf')}</h2><button data-act="history" data-id="${id}">${tr('Früheren Wert eintragen')}</button></div>${histTable(it, past.slice(0, 12))}
+      ${past.length > 12 ? `<details><summary>${tr('Ältere Werte ({0})', past.length - 12)}</summary><div class="log" tabindex="0">${histTable(it, past.slice(12))}</div></details>` : ''}</section>` : ''}</div></div>`;
   },
 
   einkommen() {
@@ -455,7 +481,7 @@ const PAGES = {
     <section class="panel"><div class="row spread"><h2>${tr('Berechnung')}</h2><button data-act="settings">${tr('Ändern')}</button></div><dl><dt>${tr('Basiswährung')}</dt><dd>${s.base}</dd><dt>${tr('Nettovermögen')}</dt><dd>${pensionNote()}</dd><dt>${tr('Barwert der Renten')}</dt><dd>${tr('{0} % Abzinsung, bis Alter {1}', display({ t: 'num' }, s.discount), s.lifeAge)}</dd><dt>${tr('Steuersatz auf Optionen')}</dt><dd>${s.optionTax == null ? tr('Noch offen, Optionen zählen vor Steuern') : pct(s.optionTax)}</dd><dt>${tr('Kurse beim Öffnen holen')}</dt><dd>${s.autoRefresh === 'ja' ? tr('Ja') : tr('Nein')}</dd><dt>${tr('Automatisch sperren')}</dt><dd>${tr('nach {0} Minuten', s.lockMin)}</dd></dl></section>
     <section class="panel"><h2>${tr('Sprache')}</h2>${langPicker()}<p class="muted">${tr('Gilt für diesen Browser. Eigene Eingaben werden nicht übersetzt.')}</p></section>
     <section class="panel"><h2>${tr('Sicherung')}</h2><p>${tr('Die Daten liegen verschlüsselt im Ordner <code>data</code> von FinTracker. Die Sicherung enthält auch alle Dokumente. Eine Kopie auf einem USB-Stick schützt vor Geräteverlust.')}</p><div class="row"><button class="primary" data-act="backup">${tr('Verschlüsselte Sicherung herunterladen')}</button><button data-act="restore">${tr('Sicherung einspielen')}</button><button data-act="password">${tr('Passwort ändern')}</button><button data-act="plain">${tr('Unverschlüsselt exportieren')}</button></div></section>
-    <section class="panel"><h2>${tr('Was geht ins Internet?')}</h2><p>${tr('Nur Kursabfragen: Börsensymbole und Suchtext an Yahoo Finance, Metall an gold-api.com, Datum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen, Kommentare, Dokumente und Passwörter verlassen dieses Gerät nie.')}</p></section>`;
+    <section class="panel"><h2>${tr('Was geht ins Internet?')}</h2><p>${tr('Nur Kursabfragen: Börsensymbole, Zeitraum und Suchtext an Yahoo Finance, Metall an gold-api.com, Zeitraum an frankfurter.dev, Preisindizes von SNB und Eurostat. Beträge, Stückzahlen, Namen, Kommentare, Dokumente und Passwörter verlassen dieses Gerät nie.')}</p></section>`;
   },
 };
 // Nur http(s) wird anklickbar, alles andere bleibt Text.
@@ -476,10 +502,27 @@ const picker = (keep = () => true) => `<div class="pick">${Object.entries(TYPES)
 const range = first => { const m = { '1M': 30, '3M': 91, '1J': 365, '3J': 1096 }[view.range], from = m && C.addDays(today(), -m); return [from && from > first ? from : first, today()]; };
 const inScope = items => view.scope === 'all' ? items : items.filter(i => i.id === view.scope || C.CLASS_OF[i.type] === view.scope);
 
+// Seite einer Anlage: Wert in eigener Währung, beim Robo-Advisor mit Einzahlungen, bei Wertpapieren zusätzlich der Kurs
+function drawItem(it) {
+  if (!it || !$('#hist')) return;
+  const c = C.value(db, it).c, color = `var(--c-${C.CLASS_OF[it.type]})`;
+  let l = it.history.filter(h => h.c === c && (it.kind !== 'robo' || it.paid == null || h.p != null));
+  if (l.length < 2) return;
+  if (C.isOpen(it) && l.at(-1).d < today()) l.push({ ...l.at(-1), d: today() });
+  const step = Math.ceil(l.length / 400); l = l.filter((_, i) => i % step === 0 || i === l.length - 1);
+  const dates = l.map(h => h.d), format = v => money(v, c);
+  chart($('#hist'), { dates, format, label: tr('Wertverlauf'), series: [{ name: tr('Wert'), color, v: l.map(h => h.v) }, ...(l.some(h => h.p == null) ? [] : [{ name: tr('Eingezahlt'), color: 'var(--muted)', v: l.map(h => h.p) }])] });
+  if (l.every(h => h.p != null)) $('#hist').insertAdjacentHTML('beforeend', `<div class="legend"><span><span class="sw" style="background:${color}"></span>${tr('Wert')}</span><span><span class="sw" style="background:var(--muted)"></span>${tr('Eingezahlt')}</span></div>`);
+  const u = l.filter(h => h.q > 0);
+  if (it.type !== 'wertpapier' || it.kind === 'option' || u.length < 2) return;
+  const bond = it.kind === 'anleihe';
+  chart($('#price'), { dates: u.map(h => h.d), format: v => bond ? pct(v, 2) : money(v, c, 2), label: tr('Kurs'), series: [{ name: tr('Kurs'), color, v: u.map(h => h.v / h.q * (bond ? 100 : 1)) }] });
+  $('#price').insertAdjacentHTML('afterbegin', `<h3>${tr('Kurs')}</h3>`);
+}
 function drawCharts() {
   const el = $('#line'); if (!el) return;
   const items = counted(), first = items.flatMap(i => i.history.map(h => h.d)).sort()[0], [from, to] = range(first), scoped = inScope(items);
-  const dates = C.datesIn(scoped, from, to), color = k => `var(--c-${k})`, fmt = v => money(v);
+  const dates = C.datesIn(scoped, from, to, scoped.some(i => C.value(db, i).c !== db.settings.base) ? Object.keys(db.fx) : []), color = k => `var(--c-${k})`, fmt = v => money(v);
   const sums = l => dates.map(d => C.total(db, l, d).sum);
   const name = view.scope === 'all' ? tr('Nettovermögen') : CLASSES[view.scope] ? tr(CLASSES[view.scope]) : item(view.scope)?.name || '';
   chart(el, { dates, series: [{ name, color: color(CLASSES[view.scope] ? view.scope : C.CLASS_OF[item(view.scope)?.type] || 'konto'), v: sums(scoped) }], format: fmt, label: tr('Entwicklung {0}', name) });
@@ -496,6 +539,7 @@ function render() {
   const fail = $('#savefail')?.outerHTML || '';
   app.innerHTML = `<div class="shell"><nav aria-label="${tr('Hauptmenü')}"><div class="brand"><img src="/icon.svg" alt="">FinTracker</div>${NAV().map(([k, l]) => `<a href="#${k}" ${k === cur ? 'aria-current="page"' : ''}>${l}</a>`).join('')}<a class="push" href="${FORUM}?lang=${lang()}" target="_blank" rel="noopener noreferrer">${tr('Bewertungen und Kommentare')}</a><button data-act="lock">${tr('Sperren')}</button></nav><main>${fail}${PAGES[page](id)}</main></div>`;
   if (page === 'analyse') drawCharts();
+  if (page === 'item') drawItem(item(id));
   if (shown !== location.hash) { shown = location.hash; scrollTo(0, 0); }
 }
 
@@ -577,10 +621,10 @@ const ACT = {
   delcomment: b => { if (confirm(tr('Kommentar löschen?'))) { item(b.id).comments.splice(+b.i, 1); commit(); } },
   history: b => {
     const i = item(b.id), x = C.value(db, i);
-    openForm(tr('Früherer Wert: {0}', i.name), [{ k: 'd', l: 'Datum', t: 'date', req: true }, { k: 'v', l: tr('Gesamtwert in {0}', x.c), t: 'num', req: true, h: i.type === 'schuld' ? tr('Restschuld als positive Zahl') : '' }, ...('q' in x ? [{ k: 'q', l: 'Stückzahl damals', t: 'num', req: true }] : [])], 'q' in x ? { q: x.q || i.qty } : {}, async d => {
+    openForm(tr('Früherer Wert: {0}', i.name), [{ k: 'd', l: 'Datum', t: 'date', req: true }, { k: 'v', l: tr('Gesamtwert in {0}', x.c), t: 'num', req: true, h: i.type === 'schuld' ? tr('Restschuld als positive Zahl') : '' }, ...('q' in x ? [{ k: 'q', l: 'Stückzahl damals', t: 'num', req: true }] : []), ...(i.kind === 'robo' ? [{ k: 'p', l: 'Damals eingezahlt, netto', t: 'num' }] : [])], 'q' in x ? { q: x.q || i.qty } : {}, async d => {
       if (d.d >= today()) return tr('Bitte ein Datum in der Vergangenheit wählen. Den heutigen Wert über „Bearbeiten“ ändern.');
-      if (!db.fx[d.d]) storeFx(d.d, (await api('fx?date=' + d.d)).body.rates);
-      C.setHistory(i, { d: d.d, v: i.type === 'schuld' ? -Math.abs(d.v) : d.v, c: x.c, ...('q' in x ? { q: d.q } : {}) }); commit();
+      await backdated(d.d, i);
+      C.setHistory(i, { d: d.d, v: i.type === 'schuld' ? -Math.abs(d.v) : d.v, c: x.c, ...('q' in x ? { q: d.q } : {}), ...(d.p != null ? { p: d.p } : {}) }); commit(); refresh(true);
     });
   },
   delhistory: b => { if (confirm(tr('Wert vom {0} löschen?', day(b.d)))) { const i = item(b.id); i.history = i.history.filter(h => h.d !== b.d); commit(); } },
@@ -676,7 +720,7 @@ document.addEventListener('change', e => {
   render();
 });
 addEventListener('hashchange', () => { if (form && dlg.open) closeForm(); render(); });
-let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => db && drawCharts(), 150); });
+let rz; addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(() => { if (!db) return; drawCharts(); drawItem(item(location.hash.split('/')[1])); }, 150); });
 addEventListener('beforeunload', e => { if (dirty) e.preventDefault(); });
 
 /* ---------- Sperre und Start ---------- */
@@ -685,7 +729,7 @@ setInterval(() => { if (db && !dirty && Date.now() - lastActive > db.settings.lo
 
 function start(r) {
   ({ db, k: key } = r); db.logins ??= []; db.docs ??= []; C.listManagers(db.settings, uid()); // ältere Tresore
-  for (const i of db.items) if (i.model === 'pg') i.model = 'firma'; // früherer Schlüssel
+  for (const i of db.items) { if (i.model === 'pg') i.model = 'firma'; if (i.type === 'depot') i.kind ??= 'depot'; } // früherer Schlüssel, frühere Depots ohne Art
   for (const l of db.logins) l.via ??= l.secret || l.codes ? 'hier' : 'pm';
   live().forEach(i => C.record(db, i)); render();
   if (db.settings.autoRefresh === 'ja' && (!db.settings.lastRefresh || Date.now() - Date.parse(db.settings.lastRefresh) > 6 * 3600e3)) refresh(true);

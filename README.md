@@ -53,6 +53,18 @@ Without the password, the data cannot be recovered.
 
 “Emergency” → “Login instructions” prints a one-page guide (computer, folder, password). Passwords go only onto the paper and are not stored in the process.
 
+## History
+
+Every change of a balance, price or quantity is kept with its date. “Analysis” shows the development and splits each change into deposits and withdrawals, performance and currency.
+
+- **Securities with a ticker symbol and currencies:** when prices are updated, FinTracker adds the daily closing prices and exchange rates missed since the last time (weekly if older than a year). To see a security from its purchase on, open it, choose “Enter earlier value” and enter the purchase date, value and quantity.
+- **Accounts, loans and pension capital:** “Enter balances” takes the date of the statement. An older balance only adds to the history.
+- **Metals and property** are recorded when prices are updated, without filling gaps.
+
+### Robo-advisor
+
+Create one “Securities account” of the type “Robo-advisor / managed portfolio” per portfolio. Enter the total value and the amount paid in so far (deposits minus withdrawals), both from the provider’s app, and update both under “Enter balances”, for example monthly. This way deposits do not look like gains. Do not enter the ETFs it contains as well, or they count twice.
+
 ## Documents
 
 PDFs, images and other files (up to 49 MB) can be stored under “Documents” or directly with an account or contract. Each file is encrypted individually in `data/files/`. PDFs and common image formats open in the app, everything else is downloaded. Downloaded copies are not encrypted.
@@ -71,8 +83,8 @@ Every account, contract and payment has a “Login” section with a web address
 
 | Source | Purpose | Data sent |
 |---|---|---|
-| Yahoo Finance (unofficial API) | Shares, ETFs, funds, search | Ticker symbol, search text |
-| frankfurter.dev (ECB rates) | Currencies | Date |
+| Yahoo Finance (unofficial API) | Shares, ETFs, funds, search | Ticker symbol, date range, search text |
+| frankfurter.dev (ECB rates) | Currencies | Date range |
 | gold-api.com | Gold, silver, platinum, palladium | Metal |
 | SNB, Eurostat | Property price indices | Region, property type |
 

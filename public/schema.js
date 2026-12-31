@@ -35,8 +35,11 @@ export const TYPES = {
     date('due', 'Fälligkeit', 'Festgeld wird fällig', '', is('kind', 'fest')),
     { k: 'access', l: 'Zugriff im Ernstfall', t: 'sel', o: ACCESS }, ...family] },
   depot: { one: 'Depot', many: 'Depots und Wertpapiere', f: [
-    name, { k: 'inst', l: 'Bank / Broker' }, { k: 'ref', l: 'Depotnummer' }, owner, ccy,
-    num('balance', 'Guthaben im Depot', 'Nur Geld ohne eigenes Konto. Wertpapiere separat erfassen und diesem Depot zuordnen.'),
+    name, { k: 'kind', l: 'Art', t: 'sel', o: opt({ depot: 'Depot mit einzelnen Wertpapieren', robo: 'Robo-Advisor / verwaltetes Portfolio' }) },
+    { k: 'inst', l: 'Bank / Broker' }, { k: 'ref', l: 'Depotnummer' }, owner, ccy,
+    num('balance', 'Guthaben im Depot', 'Nur Geld ohne eigenes Konto. Wertpapiere separat erfassen und diesem Depot zuordnen.', i => i.kind !== 'robo'),
+    num('balance', 'Gesamtwert heute', 'Wert des ganzen Portfolios laut Anbieter. Enthaltene ETFs nicht zusätzlich erfassen, sonst zählen sie doppelt.', is('kind', 'robo')),
+    num('paid', 'Bisher eingezahlt, netto', 'Alle Einzahlungen minus alle Auszahlungen, steht meist in der App des Anbieters. Trennt Einzahlungen vom Gewinn.', is('kind', 'robo')),
     { k: 'access', l: 'Zugriff im Ernstfall', t: 'sel', o: ACCESS }, ...family] },
   wertpapier: { one: 'Wertpapier', many: 'Wertpapiere', f: [
     { k: 'symbol', l: 'Börsensymbol', search: true, h: 'ISIN, Name oder Symbol eingeben und suchen. Beispiele: AAPL, NESN.SW, VWCE.DE' },

@@ -85,6 +85,14 @@ export function parseSnb(csv) {
   return out;
 }
 
+// Tägliche Schlusskurse. Yahoo rechnet Aktiensplits rückwirkend ein; hier zurück zum Kurs von damals, passend zur Stückzahl von damals.
+export function parseCloses(r) {
+  const { currency: c, exchangeTimezoneName: timeZone } = r.meta, minor = MINOR[c], splits = Object.values(r.events?.splits || {}), close = r.indicators?.quote?.[0]?.close || [];
+  const days = (r.timestamp || []).map((t, i) => [new Date(t * 1000).toLocaleDateString('sv-SE', { timeZone }), splits.filter(s => s.date > t).reduce((p, s) => p * s.numerator / s.denominator, close[i]) / (minor ? 100 : 1)]);
+  return { currency: minor || c, days: days.filter(([, p]) => Number.isFinite(p) && p > 0) };
+}
+const since = q => { const d = check(q.get('from'), /^\d{4}-\d\d-\d\d$/); if (!Date.parse(d)) throw new HttpError(400, 'Ungültiger Parameter'); return d; };
+
 const MARKET = {
   async quote(q) {
     const s = check(q.get('s'), /^[A-Za-z0-9.\-=^]{1,25}$/);
@@ -92,6 +100,12 @@ const MARKET = {
     const p = positive(m?.regularMarketPrice);
     const minor = MINOR[m.currency];
     return { price: minor ? p / 100 : p, currency: minor || m.currency, time: new Date(m.regularMarketTime * 1000).toISOString(), name: m.longName || m.shortName || s, kind: m.instrumentType };
+  },
+  async closes(q) {
+    const s = check(q.get('s'), /^[A-Za-z0-9.\-=^]{1,25}$/), from = Date.parse(since(q)) / 1000;
+    const r = (await get(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(s)}?period1=${from}&period2=${Math.floor(Date.now() / 1000)}&interval=1d&events=split`))?.chart?.result?.[0];
+    if (!r?.meta) throw new HttpError(502, 'Quelle liefert keinen Kurs');
+    return parseCloses(r);
   },
   async search(q) {
     const s = check(q.get('q'), /^.{2,60}$/u);
@@ -102,6 +116,10 @@ const MARKET = {
     const d = check(q.get('date') || 'latest', /^(latest|\d{4}-\d\d-\d\d)$/);
     const r = await get(`https://api.frankfurter.dev/v1/${d}?base=CHF`);
     return { date: r.date, rates: { CHF: 1, ...r.rates } };
+  },
+  async fxrange(q) {
+    const r = await get(`https://api.frankfurter.dev/v1/${since(q)}..?base=CHF`);
+    return Object.entries(r.rates).sort(([a], [b]) => a < b ? -1 : 1).map(([d, x]) => [d, { CHF: 1, ...x }]);
   },
   async metal(q) {
     const m = check(q.get('m'), /^(XAU|XAG|XPT|XPD)$/);

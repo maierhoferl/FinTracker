@@ -10,6 +10,7 @@ const n = v => Number(v) || 0;
 
 /* ---------- Währung ---------- */
 export function fxAt(db, d) {
+  for (let i = 0, k = d; i < 10; i++, k = addDays(k, -1)) if (db.fx[k]) return db.fx[k]; // Regelfall ohne Sortieren
   const keys = Object.keys(db.fx).sort();
   return db.fx[keys.findLast(k => k <= d) ?? keys[0]];
 }
@@ -94,7 +95,7 @@ export function value(db, it, d = today()) {
   const c = it.ccy;
   switch (it.type) {
     case 'konto': return { v: n(it.balance), c };
-    case 'depot': return { v: n(it.balance), c };
+    case 'depot': return { v: n(it.balance), c, ...(it.kind === 'robo' && it.paid != null ? { p: n(it.paid) } : {}) }; // p: netto eingezahlt
     case 'wertpapier': {
       const q = n(it.qty), p = it.price == null ? NaN : +it.price;
       if (!q) return { v: 0, c, q };
@@ -132,8 +133,39 @@ export function record(db, it, d = today()) {
   const x = value(db, it, d);
   if (!x || !Number.isFinite(x.v)) return;
   const last = it.history?.at(-1);
-  if (last && Math.abs(last.v - x.v) < 0.005 && last.c === x.c && last.q === x.q) return;
+  if (last && same(last, x)) return;
   setHistory(it, { d, ...x });
+}
+const same = (a, b) => Math.abs(a.v - b.v) < 0.005 && a.c === b.c && a.q === b.q && a.p === b.p;
+export const balanceKey = it => it.type === 'pension' ? (pensionKind(it) === 'capital' ? 'capital' : null) : ['konto', 'depot', 'schuld'].includes(it.type) ? 'balance' : null;
+// Trägt einen Stand per Datum d ein. Gibt es schon einen neueren, ergänzt er nur den Verlauf (→ false).
+export function setBalance(db, it, v, d = today(), paid = null) {
+  const repaid = it.type === 'schuld' && n(it.amort) > 0; // Einträge nach „Restschuld per“ sind nur berechnet
+  if (repaid ? d < (it.asof || '') : it.history?.some(h => h.d > d)) {
+    setHistory(it, { d, v: it.type === 'schuld' ? -Math.abs(v) : v, c: it.ccy, ...(paid == null ? {} : { p: paid }) });
+    return false;
+  }
+  it[balanceKey(it)] = v; it.touched = d;
+  if (paid != null) it.paid = paid;
+  if (it.type === 'schuld') it.asof = d;
+  if (repaid) it.history = (it.history || []).filter(h => h.d <= d);
+  record(db, it, d); if (repaid) record(db, it);
+  return true;
+}
+// Tageswerte [[Datum, …]] aufsteigend: das letzte Jahr täglich, davor nur der letzte Tag je Woche.
+export function thin(days, d = today()) {
+  const from = addDays(d, -366), week = x => Math.floor((Date.parse(x) / 864e5 + 3) / 7);
+  return days.filter(([x], i) => x >= from || !days[i + 1] || week(days[i + 1][0]) !== week(x));
+}
+// Füllt Lücken im Verlauf eines Wertpapiers mit Schlusskursen und der Stückzahl von damals. Vorhandene Einträge bleiben.
+export function fillHistory(db, it, closes, currency, d = today()) {
+  for (const [x, price] of thin(closes, d)) {
+    const h = x < d && entryAt(it, x);
+    if (!h || h.d === x || h.c !== currency) continue;
+    // Gesperrte Optionen stehen mit Stückzahl 0 im Verlauf
+    const e = value(db, { ...it, ccy: h.c, price, qty: it.kind === 'option' ? h.q || it.qty : h.q }, x);
+    if (Number.isFinite(e.v) && !same(h, e)) setHistory(it, { d: x, ...e });
+  }
 }
 export const entryAt = (it, d) => isOpen(it, d) ? it.history?.findLast(h => h.d <= d) : undefined;
 export function baseAt(db, it, d) {
@@ -146,8 +178,9 @@ export function total(db, items, d = today()) {
   for (const it of items) { const v = baseAt(db, it, d); Number.isFinite(v) ? sum += v : missing.push(it.name); }
   return { sum, missing };
 }
-export function datesIn(items, from, to) {
-  const s = new Set([to]);
+// extra: weitere Tage, an denen sich der Wert ändert (Wechselkurse)
+export function datesIn(items, from, to, extra = []) {
+  const s = new Set([to, ...extra.filter(d => d >= from && d <= to)]);
   let first = to;
   for (const it of items) for (const h of it.history || []) { if (h.d < first) first = h.d; if (h.d >= from && h.d <= to) s.add(h.d); }
   for (const it of items) if (it.closed >= from && it.closed <= to) s.add(it.closed);
@@ -160,11 +193,14 @@ export function datesIn(items, from, to) {
 export function change(db, it, d1, d2) {
   const a = entryAt(it, d1), b = entryAt(it, d2), base = db.settings.base;
   const v1 = baseAt(db, it, d1), v2 = baseAt(db, it, d2), out = { v1, v2, flow: 0, perf: 0, fx: 0, total: v2 - v1 };
+  const first = it.history?.[0]?.d;
+  if (!a && b && first > d1) { const c = change(db, it, first, d2); return { ...c, v1, flow: c.v1 + c.flow, total: v2 }; } // erst im Zeitraum erfasst
   if (!a || !b) { out.flow = v2 - v1; return out; }
   if (a.c !== b.c) { out.perf = v2 - v1; return out; }
   out.fx = conv(db, a.v, a.c, base, d2) - v1;
   const diff = x => conv(db, x, b.c, base, d2);
-  if (['konto', 'depot', 'schuld'].includes(it.type)) out.flow = diff(b.v - a.v);
+  if (a.p != null && b.p != null) { out.flow = diff(b.p - a.p); out.perf = diff(b.v - a.v) - out.flow; }
+  else if (['konto', 'depot', 'schuld'].includes(it.type)) out.flow = diff(b.v - a.v);
   else if (it.kind === 'option' && !a.q !== !b.q) out.flow = diff(b.v - a.v); // Frei geworden oder gesperrt ist kein Kursgewinn
   else if (a.q && b.q) { out.flow = diff((b.q - a.q) * (b.v / b.q)); out.perf = diff(a.q * (b.v / b.q - a.v / a.q)); }
   else out.perf = diff(b.v - a.v);
